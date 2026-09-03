@@ -1,450 +1,1244 @@
-# MSR Financial Engine
+<div align="center">
 
-Motor de Reconciliação Financeira Multi-Fonte.
+**🌐 Choose Language / Selecione o Idioma / Elija el Idioma**
 
-Ingere extratos bancários, faturas, notas fiscais e dados de ERPs em formatos diferentes,
-normaliza tudo para um modelo canônico, casa transações automaticamente (regras
-determinísticas + fuzzy matching) e sinaliza divergências para revisão humana.
+[![🇺🇸 English](https://img.shields.io/badge/🇺🇸%20English-Current-005CA5?style=for-the-badge)](README.md)&nbsp;&nbsp;&nbsp;[![🇧🇷 Português](https://img.shields.io/badge/🇧🇷%20Português-README__PT.md-009C3B?style=for-the-badge)](README_PT.md)&nbsp;&nbsp;&nbsp;[![🇪🇸 Español](https://img.shields.io/badge/🇪🇸%20Español-README__ES.md-C60B1E?style=for-the-badge)](README_ES.md)
 
-Stack: **.NET 8** (ASP.NET Core Web API) + **PostgreSQL** + EF Core.
+</div>
 
-A arquitetura detalhada está em [docs/architecture.md](docs/architecture.md).
+---
 
-## Como rodar
+<div align="center">
 
-### Opção 1 — tudo em containers
+```
+███╗   ███╗███████╗██████╗
+████╗ ████║██╔════╝██╔══██╗
+██╔████╔██║███████╗██████╔╝
+██║╚██╔╝██║╚════██║██╔══██╗
+██║ ╚═╝ ██║███████║██║  ██║
+╚═╝     ╚═╝╚══════╝╚═╝  ╚═╝
+      Multi-Source Financial Reconciliation Engine
+```
+
+---
+
+[![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![ASP.NET Core](https://img.shields.io/badge/ASP.NET%20Core-Web%20API-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://learn.microsoft.com/aspnet/core)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16--alpine-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![EF Core](https://img.shields.io/badge/EF%20Core-8.0.10-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://learn.microsoft.com/ef/core/)
+[![JWT](https://img.shields.io/badge/Auth-JWT%20Bearer-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white)](https://jwt.io/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
+[![xUnit](https://img.shields.io/badge/Tests-xUnit%202.5.3-5C2D91?style=for-the-badge)](https://xunit.net/)
+[![Swagger](https://img.shields.io/badge/API%20Docs-Swagger-85EA2D?style=for-the-badge&logo=swagger&logoColor=black)](https://swagger.io/)
+
+<br/>
+
+> **A multi-tenant financial reconciliation engine that ingests bank statements, ERP exports and invoices from**
+> **heterogeneous sources, matches transactions automatically, and routes what does not match to human review.**
+
+<br/>
+
+![Controllers](https://img.shields.io/badge/Controllers-12-512BD4?style=flat-square)
+![Import Formats](https://img.shields.io/badge/Import%20Formats-5-2496ED?style=flat-square)
+![Test Files](https://img.shields.io/badge/Test%20Files-44-5C2D91?style=flat-square)
+![Migrations](https://img.shields.io/badge/EF%20Migrations-7-336791?style=flat-square)
+![Projects](https://img.shields.io/badge/Solution%20Projects-5-512BD4?style=flat-square)
+
+</div>
+
+---
+
+## 📑 Table of Contents
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+<table>
+<tr>
+<td valign="top" width="50%">
+
+**🏗️ System**
+- [Overview](#-overview)
+- [System Architecture](#-system-architecture)
+- [Technology Stack](#-technology-stack)
+- [Design Patterns](#-design-patterns-applied)
+- [Project Structure](#-project-structure)
+
+**📦 Modules**
+- [Domain](#-domain--entities--enums)
+- [Application — Import](#-import--source-ingestion)
+- [Application — Matching](#-matching-engine)
+- [Application — Workflow](#-workflow--approval-decisions)
+- [Application — Audit & Reports](#-audit--reports)
+- [Application — Currency & Retention](#-currency--retention)
+- [Infrastructure](#-infrastructure--persistence--auth)
+- [Api](#-api--controllers--middleware)
+
+</td>
+<td valign="top" width="50%">
+
+**💼 Business**
+- [Business Rules](#-business-rules)
+- [Functional Requirements](#-functional-requirements)
+- [Non-Functional Requirements](#-non-functional-requirements)
+
+**📐 Design**
+- [Data Model](#-data-model)
+- [System Flows](#-system-flows)
+- [Async Import Flow](#async-import-flow)
+- [Matching Flow](#matching-run-flow)
+- [Refresh Token Rotation](#refresh-token-rotation-flow)
+
+**🔐 Security & Ops**
+- [Security](#-security)
+- [Installation & Execution](#-installation--execution)
+- [Automated Tests](#-automated-tests)
+- [Metrics & Monitoring](#-metrics--monitoring)
+- [Known Limitations](#-known-limitations)
+
+</td>
+</tr>
+</table>
+
+---
+
+</details>
+
+## 🌟 Overview
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+**MSR Financial Engine** is a .NET 8 / ASP.NET Core Web API that ingests bank statements, ERP exports, and electronic invoices from heterogeneous sources, normalizes everything into a single canonical transaction model, and reconciles it automatically through a combination of **deterministic rules** and **fuzzy matching**. Whatever the engine cannot confidently match becomes a `Divergence` routed to a human reviewer, with a full audit trail behind every automated and manual decision.
+
+The system is built **multi-tenant and multi-currency from the first migration**: every transactional entity carries a `CompanyId`, isolation is enforced centrally through EF Core global query filters rather than by convention in each query, and currency conversion always uses the historical exchange rate recorded for the transaction date, never the current rate, so a reconciliation stays auditable months later.
+
+The solution follows a strict **layered dependency direction** — `Api → Infrastructure → Application → Domain` — with `Domain` depending on nothing and `Application` depending only on abstractions (`IRepository<T>`), never on EF Core directly. This keeps the matching and normalization core testable and free of infrastructure concerns.
+
+### 🎯 System Objectives
+
+| Objective | Description |
+|-----------|-------------|
+| 📥 **Multi-format ingestion** | Parse CSV, OFX, MT940, ERP JSON and NF-e XML into one canonical shape via `ISourceImporter` |
+| 🔁 **Idempotent imports** | Reject duplicate files by SHA-256 hash of company + amount + currency + date + document + account + description |
+| 🎯 **Deterministic matching** | Exact-key comparison (reference document, or amount + date within tolerance) runs first and cheaply |
+| 🧮 **Fuzzy matching** | Weighted score combining description similarity (60%), amount proximity (25%) and date proximity (15%) |
+| ⚖️ **Divergence workflow** | Unmatched transactions become `Divergence` records with a typed reason, assignable and auditable |
+| 🏢 **Multi-company isolation** | `CompanyId` filtering enforced at the data-access layer via EF Core global query filters |
+| 💱 **Multi-currency, auditable FX** | Conversion uses the exchange rate stored for the transaction's own date, never today's rate |
+| 🔐 **JWT auth with rotation** | Access + refresh tokens, refresh rotation, and full-session revocation on reuse of a revoked token |
+| 📊 **Immutable audit trail** | Every import, match, assignment and decision writes an `AuditEvent`, archivable and hash-verifiable |
+| ⏱️ **Async, crash-safe imports** | Large files are queued as `ImportJob` rows claimed with `FOR UPDATE SKIP LOCKED`, safe across restarts |
+
+---
+
+</details>
+
+## 🏗️ System Architecture
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+### Module Diagram
+
+```mermaid
+flowchart TB
+    subgraph API["🌐  API LAYER — MSRFinancialEngine.Api"]
+        direction LR
+        CTRL["Controllers\n─────────────\nAuth · Transactions · Import\nMatchingRules · Divergences\nReports · Users · Companies"]
+        MW["Middleware\n─────────────\nRequestContext\nExceptionHandling\nCompanyContext"]
+    end
+
+    subgraph APP["⚙️  APPLICATION LAYER — MSRFinancialEngine.Application"]
+        direction TB
+        IMPORT["📥 Import\nISourceImporter\nCsv · Ofx · Mt940\nErpJson · NfeXml"]
+        MATCH["🎯 Matching\nMatchingEngine\nDeterministic + Fuzzy\nStrategies"]
+        WF["✅ Workflow\nApprovalWorkflowService\nRole-based decisions"]
+        AUDIT["📝 Audit & Reports\nAuditService\nReportService"]
+        CUR["💱 Currency\nCurrencyConversionService"]
+    end
+
+    subgraph DOM["🧬  DOMAIN LAYER — MSRFinancialEngine.Domain"]
+        ENT["Entities & Enums\n─────────────────\nCanonicalTransaction\nMatchCandidate · Divergence\nApplicationUser · Company"]
+    end
+
+    subgraph INFRA["🗄️  INFRASTRUCTURE LAYER — MSRFinancialEngine.Infrastructure"]
+        direction LR
+        EF["EfRepository\nFinancialEngineDbContext\nGlobal query filters"]
+        WORK["Background Workers\nImportJobWorker\nRetentionWorker"]
+        AUTHI["Auth\nJwtTokenIssuer\nDatabaseSeeder"]
+    end
+
+    subgraph EXT["🐘  EXTERNAL"]
+        PG[("PostgreSQL 16\nadvisory locks\nFOR UPDATE SKIP LOCKED")]
+        FS[("File System\nAudit archive JSONL\nImport staging")]
+    end
+
+    CTRL --> MW --> IMPORT & MATCH & WF & AUDIT & CUR
+    IMPORT --> ENT
+    MATCH --> ENT
+    WF --> ENT
+    AUDIT --> ENT
+    IMPORT -.->|IRepository<T>| EF
+    MATCH -.->|IRepository<T>| EF
+    WF -.->|IRepository<T>| EF
+    AUDIT -.->|IRepository<T>| EF
+    EF --> PG
+    WORK --> EF
+    AUTHI --> PG
+    AUDIT --> FS
+
+    style API fill:#1e3a5f,color:#fff,stroke:#4a90d9
+    style APP fill:#1a3a1a,color:#fff,stroke:#4caf50
+    style DOM fill:#3a1a1a,color:#fff,stroke:#e57373
+    style INFRA fill:#3a2a1a,color:#fff,stroke:#ffb74d
+    style EXT fill:#2a1a3a,color:#fff,stroke:#ce93d8
+```
+
+### Architecture Layers
+
+```mermaid
+flowchart LR
+    subgraph L1["🌐 Api"]
+        A1["Controllers\nMiddleware"]
+    end
+    subgraph L2["🗄️ Infrastructure"]
+        B1["EF Core\nWorkers · Auth"]
+    end
+    subgraph L3["⚙️ Application"]
+        C1["Import · Matching\nWorkflow · Audit"]
+    end
+    subgraph L4["🧬 Domain"]
+        D1["Entities · Enums\nNo dependencies"]
+    end
+
+    L1 --> L2 --> L3 --> L4
+
+    style L1 fill:#1565C0,color:#fff
+    style L2 fill:#2E7D32,color:#fff
+    style L3 fill:#6A1B9A,color:#fff
+    style L4 fill:#BF360C,color:#fff
+```
+
+---
+
+</details>
+
+## 🛠️ Technology Stack
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Technology</th>
+<th>Version</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td rowspan="2"><strong>🧠 Language / Runtime</strong></td>
+<td>C# / .NET</td>
+<td>net8.0</td>
+<td>Target framework across all five projects</td>
+</tr>
+<tr>
+<td>Nullable + ImplicitUsings</td>
+<td>enabled</td>
+<td>Enabled solution-wide in every <code>.csproj</code></td>
+</tr>
+<tr>
+<td rowspan="2"><strong>🌐 Web</strong></td>
+<td>ASP.NET Core Web API</td>
+<td>net8.0</td>
+<td>Controller-based REST API, hosted in <code>MSRFinancialEngine.Api</code></td>
+</tr>
+<tr>
+<td>Swashbuckle.AspNetCore</td>
+<td>6.7.3</td>
+<td>OpenAPI/Swagger UI with bearer-token security scheme</td>
+</tr>
+<tr>
+<td rowspan="4"><strong>🗄️ Persistence</strong></td>
+<td>PostgreSQL</td>
+<td>16-alpine (Docker)</td>
+<td>Primary relational store</td>
+</tr>
+<tr>
+<td>Npgsql.EntityFrameworkCore.PostgreSQL</td>
+<td>8.0.10</td>
+<td>EF Core provider for PostgreSQL</td>
+</tr>
+<tr>
+<td>Microsoft.EntityFrameworkCore</td>
+<td>8.0.10</td>
+<td>ORM, migrations, global query filters</td>
+</tr>
+<tr>
+<td>Microsoft.EntityFrameworkCore.Design</td>
+<td>8.0.10</td>
+<td>Migration tooling (<code>dotnet ef</code>)</td>
+</tr>
+<tr>
+<td rowspan="2"><strong>🔐 Auth</strong></td>
+<td>Microsoft.AspNetCore.Authentication.JwtBearer</td>
+<td>8.0.10</td>
+<td>Bearer-token authentication middleware</td>
+</tr>
+<tr>
+<td>System.IdentityModel.Tokens.Jwt</td>
+<td>8.1.2</td>
+<td>Token issuance (<code>JwtTokenIssuer</code>) and validation</td>
+</tr>
+<tr>
+<td rowspan="2"><strong>🚦 Resilience</strong></td>
+<td>System.Threading.RateLimiting</td>
+<td>net8.0 built-in</td>
+<td>Fixed-window rate limiter on the login endpoint</td>
+</tr>
+<tr>
+<td>Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore</td>
+<td>8.0.10</td>
+<td><code>/health</code> endpoint, checks DB connectivity</td>
+</tr>
+<tr>
+<td rowspan="2"><strong>📊 Observability</strong></td>
+<td>System.Diagnostics.Metrics (<code>Meter</code>)</td>
+<td>net8.0 built-in</td>
+<td><code>EngineMetrics</code> — provider-agnostic counters, no OTel exporter dependency</td>
+</tr>
+<tr>
+<td>X-Correlation-Id</td>
+<td>custom</td>
+<td>End-to-end request tracing via <code>RequestContextMiddleware</code></td>
+</tr>
+<tr>
+<td rowspan="3"><strong>🧪 Testing</strong></td>
+<td>xunit</td>
+<td>2.5.3</td>
+<td>Unit and integration test framework</td>
+</tr>
+<tr>
+<td>Microsoft.AspNetCore.Mvc.Testing</td>
+<td>8.0.10</td>
+<td>In-memory <code>WebApplicationFactory</code> for API tests</td>
+</tr>
+<tr>
+<td>Microsoft.EntityFrameworkCore.InMemory</td>
+<td>8.0.10</td>
+<td>In-memory provider for fast unit tests</td>
+</tr>
+<tr>
+<td rowspan="2"><strong>📦 Deployment</strong></td>
+<td>Docker / Dockerfile</td>
+<td>—</td>
+<td><code>src/MSRFinancialEngine.Api/Dockerfile</code>, multi-stage build</td>
+</tr>
+<tr>
+<td>docker-compose</td>
+<td>—</td>
+<td><code>docker-compose.yml</code> — Postgres 16 + API, one command bring-up</td>
+</tr>
+</tbody>
+</table>
+
+---
+
+</details>
+
+## 🎨 Design Patterns Applied
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+| Pattern | Where | Rationale |
+|---------|-------|-----------|
+| 🧩 **Strategy** | `ISourceImporter` (`CsvBankStatementImporter`, `OfxBankStatementImporter`, `Mt940BankStatementImporter`, `ErpJsonImporter`, `NfeXmlImporter`) | New import formats plug in without touching the normalization or matching core |
+| 🧩 **Strategy** | `IMatchingStrategy` (`DeterministicMatchingStrategy`, `FuzzyMatchingStrategy`) | Matching algorithms are interchangeable and independently testable |
+| 🏭 **Factory** | `SourceImporterFactory` | Resolves the correct `ISourceImporter` from a `SourceType` enum value |
+| 📚 **Repository** | `IRepository<T>` / `EfRepository<T>` | Application layer never references `DbContext` directly, keeping it EF-agnostic |
+| 🧱 **Layered / Clean Architecture** | Solution structure `Api → Infrastructure → Application → Domain` | Dependencies point inward only; `Domain` has zero references |
+| 🚦 **Middleware pipeline** | `RequestContextMiddleware`, `ExceptionHandlingMiddleware`, `CompanyContextMiddleware` | Cross-cutting concerns (correlation id, error shape, tenant scoping) composed declaratively |
+| 🔎 **Global Query Filter (multi-tenancy)** | `FinancialEngineDbContext` + `EntityConfigurations` | Company isolation enforced once, centrally, instead of per-query discipline |
+| 🗃️ **Unit of Work (implicit)** | `FinancialEngineDbContext.SaveChangesAsync` per request scope | Each HTTP request commits a single consistent transaction |
+| 🔁 **Idempotent Consumer** | SHA-256 hash on `RawImportedTransaction` before insert | Reimporting the same file never duplicates transactions |
+| 🏗️ **Background Worker (Competing Consumers)** | `ImportJobWorker`, `RetentionWorker` with `FOR UPDATE SKIP LOCKED` | Multiple API instances can process the same job queue without double-processing |
+| 🛡️ **Guard Clause** | Role/company checks throughout `ApprovalWorkflowService`, controllers | Authorization failures return explicit 403s instead of silently degrading |
+
+---
+
+</details>
+
+## 📁 Project Structure
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+```
+MSRFinancialEngine/
+│
+├── 📄 MSRFinancialEngine.slnx           # Solution file (5 projects)
+├── 📄 NuGet.Config                      # Package source configuration
+├── 📄 docker-compose.yml                # Postgres 16 + API, one-command bring-up
+├── 📄 .gitignore
+├── 📂 .github/workflows/
+│   └── 📄 ci.yml                        # CI pipeline
+│
+├── 📂 docs/
+│   └── 📄 architecture.md               # Original design notes (PT-BR), module map, data model, roadmap
+│
+├── 📂 src/
+│   ├── 📂 MSRFinancialEngine.Domain/           # Entities and enums, zero dependencies
+│   │   ├── 📂 Entities/                        # 14 entity classes (Company, CanonicalTransaction, ...)
+│   │   ├── 📄 Enums.cs                         # SourceType, MatchingRuleType, UserRole, ...
+│   │   └── 📄 MSRFinancialEngine.Domain.csproj
+│   │
+│   ├── 📂 MSRFinancialEngine.Application/      # Use cases, no EF Core reference
+│   │   ├── 📂 Abstractions/                    # ICompanyContext, IRepository, PagedResult
+│   │   ├── 📂 Audit/                           # AuditService, AuditArchiveService
+│   │   ├── 📂 Auth/                            # AuthService, IPasswordHasher, Pbkdf2PasswordHasher
+│   │   ├── 📂 Currency/                        # CurrencyConversionService
+│   │   ├── 📂 Import/                          # 5 ISourceImporter implementations + ImportService/ImportJobService
+│   │   ├── 📂 Matching/                        # MatchingEngine, 2 IMatchingStrategy implementations
+│   │   ├── 📂 Observability/                   # EngineMetrics (System.Diagnostics.Metrics)
+│   │   ├── 📂 Reports/                         # ReportService, ReportModels
+│   │   ├── 📂 Retention/                       # RetentionService
+│   │   └── 📂 Workflow/                        # ApprovalWorkflowService
+│   │
+│   ├── 📂 MSRFinancialEngine.Infrastructure/   # EF Core, workers, JWT, DI wiring
+│   │   ├── 📂 Audit/                           # FileSystemAuditArchiveStore
+│   │   ├── 📂 Auth/                            # DatabaseSeeder, JwtTokenIssuer, JwtOptions
+│   │   ├── 📂 Import/                          # ImportJobWorker, PostgresImportJobClaimer
+│   │   ├── 📂 Persistence/                     # FinancialEngineDbContext, EfRepository, 7 migrations
+│   │   ├── 📂 Retention/                       # RetentionWorker
+│   │   └── 📄 DependencyInjection.cs           # AddFinancialEngineInfrastructure()
+│   │
+│   └── 📂 MSRFinancialEngine.Api/              # ASP.NET Core host
+│       ├── 📂 Controllers/                     # 12 controllers (Auth, Transactions, Import, ...)
+│       ├── 📂 Middleware/                      # RequestContext, ExceptionHandling, CompanyContext
+│       ├── 📄 Program.cs                       # DI wiring, JWT setup, migration-on-startup, seeding
+│       ├── 📄 Dockerfile                       # Multi-stage build
+│       ├── 📄 appsettings.json / .Development.json
+│       └── 📄 MSRFinancialEngine.Api.http      # Manual HTTP request collection
+│
+├── 📂 tests/
+│   └── 📂 MSRFinancialEngine.Tests/            # 44 test files (xUnit)
+│       ├── 📂 Api/                             # Integration tests via ApiTestFactory
+│       ├── 📂 Audit/, Currency/, Import/, Matching/, MultiCompany/, Reports/, Retention/, Workflow/
+│
+├── 📄 README.md                          # 🇺🇸 English (primary)
+├── 📄 README_PT.md                       # 🇧🇷 Português
+└── 📄 README_ES.md                       # 🇪🇸 Español
+```
+
+---
+
+</details>
+
+## 📦 System Modules
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+### 🧬 Domain — Entities & Enums
+
+The `MSRFinancialEngine.Domain` project has no project references. It defines the vocabulary every other layer speaks.
+
+| Group | Members |
+|-------|---------|
+| Financial entities | `Company`, `Source`, `RawTransaction`, `CanonicalTransaction`, `ExchangeRate` |
+| Matching entities | `MatchingRule`, `MatchCandidate`, `Divergence`, `ApprovalDecision` |
+| Identity entities | `ApplicationUser`, `RefreshToken` |
+| Operational entities | `ImportJob`, `AuditEvent`, `AuditArchive` |
+| Enums | `SourceType`, `MatchingRuleType`, `MatchCandidateStatus`, `DivergenceReason`, `DivergenceStatus`, `ApprovalDecisionType`, `UserRole` |
+
+---
+
+### 📥 Import — Source Ingestion
+
+`ISourceImporter` is implemented once per external format; `SourceImporterFactory` resolves the right one from a source's `SourceType`.
+
+| Importer | `SourceType` | Format | Config example |
+|----------|--------------|--------|-----------------|
+| `CsvBankStatementImporter` | `BankStatementCsv` (0) | Bank statement CSV | `{"delimiter":",","dateFormat":"yyyy-MM-dd","hasHeader":true,"defaultCurrency":"BRL"}` |
+| `OfxBankStatementImporter` | `BankStatementOfx` (1) | Bank statement OFX | `{"defaultCurrency":"BRL"}` |
+| `ErpJsonImporter` | `ErpJson` (2) | ERP JSON export | `{}` |
+| `NfeXmlImporter` | `InvoiceXmlNfe` (3) | Brazilian e-invoice XML (NF-e) | `{"defaultCurrency":"BRL"}` |
+| `Mt940BankStatementImporter` | `BankStatementMt940` (4) | SWIFT MT940 bank statement | `{"defaultCurrency":"BRL"}` |
+
+`ImportService` orchestrates synchronous imports; `ImportJobService` and `IImportJobClaimer` (`PostgresImportJobClaimer`) drive the asynchronous path. `ReprocessService` handles source invalidation and reimport. Every raw record produced is an intermediate `RawImportedTransaction`, hashed for idempotency before it becomes a `CanonicalTransaction`.
+
+---
+
+### 🎯 Matching Engine
+
+`MatchingEngine` runs `IMatchingStrategy` implementations in `MatchingRule.Priority` order inside a `MatchingContext`.
+
+| Strategy | Class | Logic |
+|----------|-------|-------|
+| Deterministic | `DeterministicMatchingStrategy` | Exact `ReferenceDoc` match scores 1.0; amount + date within tolerance scores 0.95 |
+| Fuzzy | `FuzzyMatchingStrategy` | Weighted blend: description similarity 60% (`StringSimilarity`), amount proximity 25%, date proximity 15% |
+
+Supporting classes: `AmountComparer` (tolerance and `matchOppositeSigns` handling), `DivergenceReasonAnalyzer` (assigns a `DivergenceReason` when nothing matches), `IMatchingRunGuard` / `PostgresMatchingRunGuard` (PostgreSQL advisory lock ensuring one matching run per company at a time — a second concurrent call gets **409**).
+
+Pairs scoring ≥ 0.98 are auto-approved (`MatchCandidateStatus.AutoApproved`); the rest become `PendingReview` candidates; transactions with no candidate at all become a `Divergence`.
+
+---
+
+### ✅ Workflow — Approval & Decisions
+
+`ApprovalWorkflowService` (`IApprovalWorkflowService`) implements the human-in-the-loop side of reconciliation.
+
+| Capability | Detail |
+|-----------|--------|
+| Assignment | A `Divergence` is assigned to a specific user for review |
+| Decision types | `AcceptSuggestion`, `ManualMatch`, `MarkNotReconcilable` (`ApprovalDecisionType`) |
+| Authorization | Decision is always attributed to the authenticated caller; `userId` is never accepted in the request body |
+| Approval limit | `Approver` role is bound by `ApprovalLimitAmount` (null = unlimited); out-of-limit attempts return 403 |
+
+---
+
+### 📝 Audit & Reports
+
+| Service | Responsibility |
+|---------|----------------|
+| `AuditService` | Writes an immutable `AuditEvent` for every import, match, assignment and decision |
+| `AuditArchiveService` | Copies a date range of audit events to a JSON Lines file (`FileSystemAuditArchiveStore`), records a SHA-256 hash, marks each event `ArchivedAtUtc` |
+| `ReportService` | Reconciliation rate, divergence aging, per-user decision history, audit export |
+
+Archiving is per-event, not per-window: a late-arriving event inside an already-archived period is caught on the next pass rather than silently skipped.
+
+---
+
+### 💱 Currency & Retention
+
+`CurrencyConversionService` (`ICurrencyConversionService`) converts using the `ExchangeRate` stored for the transaction's own date — never today's rate — so a reconciliation stays reproducible. Cross-currency matching (`crossCurrency: true` on a rule) converts both sides to the company's base currency before comparing; a foreign-currency transaction with no rate for its date becomes a `Divergence` with reason `CurrencyMismatch` rather than being matched blindly.
+
+`RetentionService` / `RetentionWorker` purge only revoked/expired refresh tokens and finished import jobs, on a configurable horizon (`RefreshTokenDays`, `ImportJobDays`). `AuditEventDays: 0` is the default and disables audit purging entirely, since compliance evidence should never disappear without an explicit business policy.
+
+---
+
+### 🗄️ Infrastructure — Persistence & Auth
+
+| Component | Role |
+|-----------|------|
+| `FinancialEngineDbContext` | EF Core context; global query filters apply `CompanyId` isolation automatically when `ICompanyContext` carries a tenant |
+| `EfRepository<T>` | Generic `IRepository<T>` implementation, the only place the Application layer touches EF Core indirectly |
+| `EntityConfigurations` | Fluent API mappings for all entities |
+| Migrations (7) | `InitialCreate` → `FixTransactionDateColumnType` → `AddUserRolesAndApprovalLimits` → `AddUserPasswordHash` → `AddRefreshTokensAndLoginLockout` → `AddImportJobs` → `AddAuditArchives` → `AddAuditEventArchivedMark` |
+| `JwtTokenIssuer` | Issues access (60 min) and refresh (7 days) tokens |
+| `Pbkdf2PasswordHasher` | PBKDF2-based password hashing (`IPasswordHasher`) |
+| `DatabaseSeeder` | Creates the first `Admin` user on empty startup, from `SeedAdmin` configuration |
+| `DependencyInjection.cs` | `AddFinancialEngineInfrastructure()` — single composition-root extension method |
+
+---
+
+### 🌐 Api — Controllers & Middleware
+
+12 controllers under `api/[controller]`: `Auth`, `Companies`, `Divergences`, `ExchangeRates`, `Import`, `MatchCandidates`, `MatchingRules`, `Reports`, `Sources`, `Transactions`, `Users`, plus matching-run endpoints on `Transactions`/`Divergences`. Pipeline order in `Program.cs`: HTTPS redirect → `RequestContextMiddleware` (correlation id) → `ExceptionHandlingMiddleware` → rate limiter → authentication → `CompanyContextMiddleware` (tenant resolution) → authorization → controllers → `/health`.
+
+---
+
+</details>
+
+## 💼 Business Rules
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+### 🔐 Authentication & Session Rules
+
+| # | Rule | Enforcement |
+|---|------|-------------|
+| BR-01 | Every endpoint requires a bearer token except `POST /api/auth/login` and `GET /health` | `[Authorize]` by default via `AddAuthorization()` |
+| BR-02 | An account locks after `MaxFailedLoginAttempts` (default 5) consecutive failures | `AuthService`, `LockoutMinutes` (default 15) |
+| BR-03 | Login is additionally rate-limited per source IP (default 10/min) | `AddRateLimiter` fixed-window policy, returns 429 |
+| BR-04 | A successful login resets the failure counter | `AuthService.Login` |
+| BR-05 | Refresh tokens are rotated: each renewal revokes the token just used | `AuthService.Refresh` |
+| BR-06 | Reuse of an already-revoked refresh token revokes **every** session of that user | `AuthService.Refresh` — leak-detection response |
+| BR-07 | A newly-seeded admin is flagged `mustChangePassword: true` | `DatabaseSeeder` |
+
+### 🏢 Multi-Tenancy Rules
+
+| # | Rule | Enforcement |
+|---|------|-------------|
+| BR-08 | The active company always comes from the JWT claim, never from a client parameter | `CompanyContextMiddleware` |
+| BR-09 | `X-Company-Id` header override is honored only for `Admin` users without a fixed company | `CompanyContextMiddleware` |
+| BR-10 | Without a resolved company context, no tenant filter is applied (internal jobs, admin ops) | `FinancialEngineDbContext` global query filter |
+| BR-11 | Deliberate cross-company queries require explicit `IgnoreQueryFilters()` | `FinancialEngineDbContext` |
+
+### 📥 Import Rules
+
+| # | Rule | Enforcement |
+|---|------|-------------|
+| BR-12 | Reimporting an identical record is a no-op, detected by SHA-256 hash | `ImportService` / `RawImportedTransaction` hashing |
+| BR-13 | An inactive `Source` (`active: false`) refuses new imports, sync or async | `ImportService`, `ImportJobService` |
+| BR-14 | Invalidating a source deletes only its **unreconciled** transactions and their divergences | `ReprocessService` |
+| BR-15 | Async import jobs stuck in `Running` past `StaleJobMinutes` are requeued on startup | `ImportJobWorker` |
+| BR-16 | Job claiming uses `FOR UPDATE SKIP LOCKED` so no two instances process the same job | `PostgresImportJobClaimer` |
+
+### 🎯 Matching & Approval Rules
+
+| # | Rule | Enforcement |
+|---|------|-------------|
+| BR-17 | A matching run is exclusive per company; a concurrent second run returns 409 | `PostgresMatchingRunGuard` — PostgreSQL advisory lock |
+| BR-18 | Pairs scoring ≥ 0.98 are auto-approved; the rest are pending candidates | `MatchingEngine` |
+| BR-19 | A transaction in a foreign currency with no exchange rate for its date is never matched blindly | `CurrencyConversionService` → `DivergenceReason.CurrencyMismatch` |
+| BR-20 | A decision is always attributed to the authenticated caller, not a body parameter | `ApprovalWorkflowService`, `DivergencesController` |
+| BR-21 | An `Approver` cannot decide beyond their `ApprovalLimitAmount` | `ApprovalWorkflowService` — returns 403 with reason |
+| BR-22 | Deactivating a user revokes their active sessions immediately | `UsersController` / `AuthService` |
+| BR-23 | An `Admin` cannot deactivate themselves | `UsersController` |
+
+---
+
+</details>
+
+## ✅ Functional Requirements
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+| ID | Requirement | Priority | Status |
+|----|-------------|----------|--------|
+| **RF-01** | The system shall authenticate users via `POST /api/auth/login` and issue access + refresh tokens | 🔴 High | ✅ Implemented |
+| **RF-02** | The system shall rotate refresh tokens on every `POST /api/auth/refresh` | 🔴 High | ✅ Implemented |
+| **RF-03** | The system shall let a user change their own password and end other sessions | 🟡 Medium | ✅ Implemented |
+| **RF-04** | The system shall import bank statements in CSV, OFX and MT940 formats | 🔴 High | ✅ Implemented |
+| **RF-05** | The system shall import ERP data in JSON format | 🔴 High | ✅ Implemented |
+| **RF-06** | The system shall import Brazilian e-invoices (NF-e) in XML format | 🟡 Medium | ✅ Implemented |
+| **RF-07** | The system shall reject duplicate imports via content hashing | 🔴 High | ✅ Implemented |
+| **RF-08** | The system shall support asynchronous import for large files, returning 202 | 🟡 Medium | ✅ Implemented |
+| **RF-09** | The system shall expose import job status via `GET /api/import/jobs/{id}` | 🟡 Medium | ✅ Implemented |
+| **RF-10** | The system shall run deterministic matching before fuzzy matching | 🔴 High | ✅ Implemented |
+| **RF-11** | The system shall compute a fuzzy match score from description, amount and date | 🔴 High | ✅ Implemented |
+| **RF-12** | The system shall auto-approve match candidates scoring ≥ 0.98 | 🟡 Medium | ✅ Implemented |
+| **RF-13** | The system shall create a `Divergence` for any unmatched transaction | 🔴 High | ✅ Implemented |
+| **RF-14** | The system shall allow assigning a divergence to a specific user | 🔴 High | ✅ Implemented |
+| **RF-15** | The system shall allow deciding a divergence (accept / manual match / not reconcilable) | 🔴 High | ✅ Implemented |
+| **RF-16** | The system shall enforce approval limits by role | 🟡 Medium | ✅ Implemented |
+| **RF-17** | The system shall support cross-currency matching using stored exchange rates | 🟡 Medium | ✅ Implemented |
+| **RF-18** | The system shall isolate all queries by company via the JWT-derived tenant | 🔴 High | ✅ Implemented |
+| **RF-19** | The system shall record an immutable audit event for every relevant action | 🔴 High | ✅ Implemented |
+| **RF-20** | The system shall export audit events for a date range | 🟡 Medium | ✅ Implemented |
+| **RF-21** | The system shall archive audit events to a durable file store with hash verification | 🟡 Medium | ✅ Implemented |
+| **RF-22** | The system shall support automatic scheduled audit archiving | 🟢 Low | ✅ Implemented |
+| **RF-23** | The system shall purge only revoked/expired refresh tokens and finished import jobs | 🟢 Low | ✅ Implemented |
+| **RF-24** | The system shall report the automatic reconciliation rate per company | 🟡 Medium | ✅ Implemented |
+| **RF-25** | The system shall paginate all list endpoints, capping page size at 200 | 🟡 Medium | ✅ Implemented |
+
+---
+
+</details>
+
+## ⚡ Non-Functional Requirements
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+| ID | Category | Requirement | Target |
+|----|----------|-------------|--------|
+| **RNF-01** | ⚡ Performance | Deterministic matching pass is O(n) per priority-ordered rule | linear per rule, indexed lookups |
+| **RNF-02** | 🔐 Security | JWT signing key must be at least 32 bytes; app refuses to start otherwise | enforced in `Program.cs` at boot |
+| **RNF-03** | 🔐 Security | Passwords hashed with PBKDF2, never stored in plain text | `Pbkdf2PasswordHasher` |
+| **RNF-04** | 🔐 Security | Login endpoint rate-limited per IP | 10 requests/minute default |
+| **RNF-05** | 🧱 Reliability | Import jobs survive application restarts | job table is the queue, not memory |
+| **RNF-06** | 🧱 Reliability | No file is processed twice across instances | `FOR UPDATE SKIP LOCKED` |
+| **RNF-07** | 🧱 Reliability | Matching runs cannot race within the same company | PostgreSQL advisory lock, cross-instance |
+| **RNF-08** | 📊 Observability | Every response carries `X-Correlation-Id` | `RequestContextMiddleware` |
+| **RNF-09** | 📊 Observability | Core counters exposed via the standard .NET `Meter` API | `EngineMetrics`, exporter-agnostic |
+| **RNF-10** | 🔐 Compliance | Audit events are never silently deleted; purge requires explicit config | `AuditEventDays: 0` default |
+| **RNF-11** | 🔐 Compliance | Archived audit copies are hash-verifiable | SHA-256 per archive file |
+| **RNF-12** | 🌍 Portability | Runs identically via `docker compose up` or local `dotnet run` | `docker-compose.yml` + documented env vars |
+| **RNF-13** | 🧪 Testability | Application layer has zero direct EF Core dependency | `IRepository<T>` abstraction |
+| **RNF-14** | 🧪 Testability | API integration tests run against an isolated `WebApplicationFactory` | `ApiTestFactory` |
+| **RNF-15** | 📦 Maintainability | Solution enforces a strict inward dependency direction | 4-project layering, `Domain.csproj` has no references |
+| **RNF-16** | ⚙️ Configurability | Retention and worker intervals are externally configurable | `appsettings.json` sections `Retention`, `ImportWorker`, `Auth` |
+
+---
+
+</details>
+
+## 🗄️ Data Model
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+### Entity-Relationship Diagram
+
+```mermaid
+erDiagram
+    COMPANY ||--o{ SOURCE : "owns"
+    COMPANY ||--o{ CANONICAL_TRANSACTION : "scopes"
+    COMPANY ||--o{ MATCHING_RULE : "configures"
+    COMPANY ||--o{ APPLICATION_USER : "employs"
+    SOURCE ||--o{ RAW_TRANSACTION : "produces"
+    SOURCE ||--o{ IMPORT_JOB : "queues"
+    RAW_TRANSACTION ||--|| CANONICAL_TRANSACTION : "normalizes to"
+    CANONICAL_TRANSACTION ||--o{ MATCH_CANDIDATE : "participates in"
+    MATCHING_RULE ||--o{ MATCH_CANDIDATE : "generates"
+    CANONICAL_TRANSACTION ||--o| DIVERGENCE : "raises"
+    DIVERGENCE ||--o{ APPROVAL_DECISION : "resolved by"
+    APPLICATION_USER ||--o{ APPROVAL_DECISION : "makes"
+    APPLICATION_USER ||--o{ REFRESH_TOKEN : "holds"
+    APPLICATION_USER ||--o{ AUDIT_EVENT : "triggers"
+    AUDIT_EVENT }o--o| AUDIT_ARCHIVE : "copied into"
+    EXCHANGE_RATE }o--|| COMPANY : "converts for"
+
+    COMPANY {
+        guid Id
+        string Name
+        string TaxId
+        string BaseCurrencyCode
+    }
+    SOURCE {
+        guid Id
+        guid CompanyId
+        int Type "SourceType enum"
+        string ConfigJson
+        bool Active
+    }
+    CANONICAL_TRANSACTION {
+        guid Id
+        guid CompanyId
+        guid SourceId
+        decimal Amount
+        string CurrencyCode
+        date TransactionDate
+        string Description
+        string ReferenceDoc
+        string Hash "SHA-256 idempotency key"
+    }
+    MATCHING_RULE {
+        guid Id
+        guid CompanyId
+        int Type "Deterministic | Fuzzy"
+        string ConfigJson "tolerance, minScore, crossCurrency"
+        int Priority
+        bool Active
+    }
+    MATCH_CANDIDATE {
+        guid Id
+        guid TransactionAId
+        guid TransactionBId
+        decimal Score
+        guid RuleId
+        int Status "PendingReview | AutoApproved | ManuallyApproved | Rejected"
+    }
+    DIVERGENCE {
+        guid Id
+        guid TransactionId
+        int Reason "NoCandidate | MultipleCandidates | AmountOutOfTolerance | CurrencyMismatch | DateOutOfTolerance"
+        int Status "Open | InReview | Resolved | NotReconcilable"
+        guid AssignedTo
+    }
+    APPROVAL_DECISION {
+        guid Id
+        guid DivergenceId
+        guid UserId
+        int Decision "AcceptSuggestion | ManualMatch | MarkNotReconcilable"
+        datetime DecidedAt
+        string Notes
+    }
+    APPLICATION_USER {
+        guid Id
+        string Name
+        string Email
+        string PasswordHash
+        int Role "Viewer | Analyst | Approver | Admin"
+        decimal ApprovalLimitAmount "nullable"
+        bool MustChangePassword
+        bool Active
+    }
+    IMPORT_JOB {
+        guid Id
+        guid SourceId
+        int Status "Queued | Running | Completed | Failed"
+        int TotalParsed
+        int Imported
+        int Duplicates
+    }
+    AUDIT_EVENT {
+        guid Id
+        string EntityType
+        guid EntityId
+        string Action
+        guid UserId
+        datetime Timestamp
+        string DetailsJson
+        bool ArchivedAtUtc "nullable marker"
+    }
+    EXCHANGE_RATE {
+        string CurrencyCode
+        string BaseCurrencyCode
+        date Date
+        decimal RateToBase
+    }
+```
+
+### Multi-Tenancy Isolation Model
+
+| Mechanism | Detail |
+|-----------|--------|
+| Filter source | `ICompanyContext`, populated by `CompanyContextMiddleware` from the JWT claim or an admin-only `X-Company-Id` header |
+| Enforcement point | EF Core global query filter in `FinancialEngineDbContext` — applies to every multi-tenant `DbSet` |
+| Escape hatch | `IgnoreQueryFilters()`, used only by internal jobs and explicitly cross-company admin operations |
+| Absent context | No filter applied — reserved for background workers operating across companies |
+
+### Configuration Keys (`appsettings.json`)
+
+| Section | Key | Default | Purpose |
+|---------|-----|---------|---------|
+| `Jwt` | `SigningKey` / `Issuer` / `Audience` | — (required, ≥32 bytes) | Token signing and validation |
+| `SeedAdmin` | `Email` / `Password` | — | First administrator created on empty database |
+| `Auth` | `MaxFailedLoginAttempts` / `LockoutMinutes` / `LoginRateLimitPerMinute` | 5 / 15 / 10 | Brute-force protection |
+| `ImportWorker` | `PollSeconds` / `StaleJobMinutes` | 10 / 30 | Async import worker cadence and stale-job recovery |
+| `Retention` | `RefreshTokenDays` / `ImportJobDays` / `AuditEventDays` / `AutoArchiveAudit` / `AuditArchiveLagDays` / `AuditArchivePath` | 30 / 90 / 0 / — / — / — | Data lifecycle policy |
+
+---
+
+</details>
+
+## 🔄 System Flows
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+### Async Import Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as 👤 Client
+    participant API as 🌐 ImportController
+    participant Q as 🗄️ ImportJob (Postgres)
+    participant W as ⚙️ ImportJobWorker
+    participant P as 📥 ISourceImporter
+
+    C->>API: POST /api/import/{sourceId}/async (file)
+    API->>Q: INSERT ImportJob (Queued)
+    API-->>C: 202 Accepted {id, status: Queued}
+    loop every PollSeconds
+        W->>Q: SELECT ... FOR UPDATE SKIP LOCKED
+        Q-->>W: claimed job
+        W->>Q: UPDATE status = Running
+        W->>P: Parse(file)
+        P-->>W: RawImportedTransaction[]
+        W->>W: Hash + dedupe + persist CanonicalTransaction
+        W->>Q: UPDATE status = Completed (parsed, imported, duplicates)
+    end
+    C->>API: GET /api/import/jobs/{id}
+    API-->>C: {status: Completed, totalParsed, imported, duplicates}
+```
+
+### Matching Run Flow
+
+```mermaid
+flowchart TD
+    START([POST /matching/run/companyId]) --> LOCK{Advisory lock\nfree for company?}
+    LOCK -- No --> C409([409 Conflict])
+    LOCK -- Yes --> RULES[Load active MatchingRule\nordered by Priority]
+    RULES --> DET{Deterministic\nrule?}
+    DET -- Yes --> DETMATCH[Exact key / tolerance\ncompare]
+    DET -- No --> FUZZY[Fuzzy strategy\ndescription+amount+date]
+    DETMATCH --> SCORE{Score >= 0.98?}
+    FUZZY --> SCORE
+    SCORE -- Yes --> AUTO[MatchCandidate\nAutoApproved]
+    SCORE -- Partial --> PENDING[MatchCandidate\nPendingReview]
+    SCORE -- No match --> DIVERGE[Divergence created\nwith Reason]
+    AUTO --> UNLOCK
+    PENDING --> UNLOCK
+    DIVERGE --> UNLOCK[Release advisory lock]
+    UNLOCK --> DONE([Run summary returned])
+
+    style START fill:#1565C0,color:#fff
+    style DONE fill:#2E7D32,color:#fff
+    style C409 fill:#B71C1C,color:#fff
+    style DIVERGE fill:#BF360C,color:#fff
+```
+
+### Refresh Token Rotation Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as 👤 User
+    participant A as 🔐 AuthController
+    participant S as ⚙️ AuthService
+    participant DB as 🗄️ RefreshToken table
+
+    U->>A: POST /auth/refresh {refreshToken}
+    A->>S: Refresh(refreshToken)
+    S->>DB: Lookup token
+    alt Token already revoked
+        S->>DB: Revoke ALL tokens for user
+        S-->>A: 401 — session compromised
+    else Token valid and active
+        S->>DB: Revoke this token
+        S->>DB: Insert new refresh token
+        S-->>A: {accessToken, refreshToken}
+    end
+    A-->>U: Response
+```
+
+### Divergence Decision State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: Divergence created
+    Open --> InReview: Assigned to user
+    InReview --> Resolved: AcceptSuggestion / ManualMatch
+    InReview --> NotReconcilable: MarkNotReconcilable
+    InReview --> Open: Unassigned / reset
+    Resolved --> [*]
+    NotReconcilable --> [*]
+```
+
+### Audit Archival Flow
+
+```mermaid
+flowchart LR
+    TICK([Daily worker tick]) --> WINDOW[Compute window\nnow - AuditArchiveLagDays]
+    WINDOW --> COPY[Copy AuditEvent rows\nto JSON Lines file]
+    COPY --> HASH[Compute SHA-256\nof archive content]
+    HASH --> MARK[Mark each event\nArchivedAtUtc]
+    MARK --> PURGE{AuditEventDays > 0?}
+    PURGE -- Yes --> DELETE[Delete archived events\nolder than horizon]
+    PURGE -- No --> KEEP[Keep all events\ndefault policy]
+
+    style TICK fill:#1565C0,color:#fff
+    style DELETE fill:#BF360C,color:#fff
+    style KEEP fill:#2E7D32,color:#fff
+```
+
+---
+
+</details>
+
+## 🔐 Security
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+### Implemented Controls
+
+| Control | Implementation | Effect |
+|---------|---------------|--------|
+| 🔐 **JWT Bearer authentication** | `AddJwtBearer` with full validation (issuer, audience, lifetime, signing key) | Every non-public endpoint requires a valid, unexpired token |
+| 🚫 **Mandatory strong signing key** | `Program.cs` throws at startup if `Jwt:SigningKey` is missing or under 32 bytes | Eliminates weak-secret deployments by construction |
+| 🔁 **Refresh token rotation with leak detection** | `AuthService.Refresh` | Reuse of a revoked token nukes all sessions of that user |
+| 🚦 **Login rate limiting** | Fixed-window limiter keyed by remote IP, 429 on excess | Slows credential-stuffing and email-enumeration attempts |
+| 🔒 **Account lockout** | `MaxFailedLoginAttempts` / `LockoutMinutes` | Stops targeted brute force on a single account |
+| 🏢 **Tenant isolation by construction** | EF Core global query filter keyed by JWT-derived `CompanyId` | A caller cannot see another company's data even via a forged header |
+| 🧾 **Server-attributed decisions** | `userId` never accepted from the request body for approval decisions | Prevents impersonation in the audit trail |
+| 🔑 **PBKDF2 password hashing** | `Pbkdf2PasswordHasher` | No plain-text or reversibly-encrypted passwords at rest |
+| 📝 **Immutable, hash-verified audit trail** | `AuditService` + `AuditArchiveService` SHA-256 archive verification | Tampering with an archived audit file is detectable |
+| 🌐 **HTTPS redirection** | `app.UseHttpsRedirection()` | Discourages plaintext transport in non-dev environments |
+
+### Known Security Limitations
+
+> [!WARNING]
+> These are current, honest gaps. Review them before exposing the API beyond a trusted internal network.
+
+| Limitation | Risk | Mitigation path |
+|------------|------|-----------------|
+| 🔓 **JWT has no built-in revocation list** | A stolen access token remains valid until its 60-minute expiry | Introduce a short-lived token + server-side deny-list, or reduce token lifetime |
+| 🐘 **Advisory locks are session-scoped** | An abrupt connection drop mid-run could, in rare cases, leave a run appearing locked briefly | Pair with a lock timeout / heartbeat check |
+| 🧪 **`InMemory` EF provider used in tests** | Some PostgreSQL-specific behaviors (advisory locks, `FOR UPDATE SKIP LOCKED`) are not exercised by every in-memory test | Complement with a container-based Postgres test suite for those paths |
+| 🌱 **`SeedAdmin:Password` may be left at its default in dev compose** | A predictable admin credential if `docker-compose.yml` defaults ship unchanged to a real environment | Always override `SEED_ADMIN_PASSWORD` and `JWT_SIGNING_KEY` outside local development |
+| 📄 **`ConfigJson` fields are free-form strings** | Malformed JSON in `Source.ConfigJson` or `MatchingRule.ConfigJson` fails at parse time, not at save time | Add schema validation on write, per `SourceType`/`MatchingRuleType` |
+| 🗂️ **Audit archive files live on the configured file system path** | An ephemeral container volume for `Retention:AuditArchivePath` archives nothing durably | Document already warns for this; enforce with a startup check against a durable mount |
+| 🔍 **No field-level encryption for PII in `ApplicationUser`** | Email and name are stored in clear text in the database | Acceptable for the current scope; add column-level encryption if regulatory scope expands |
+
+---
+
+</details>
+
+## 🚀 Installation & Execution
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+### Prerequisites
+
+```bash
+# .NET 8 SDK
+dotnet --version        # expect 8.x
+
+# Docker + Docker Compose (for the containerized path)
+docker --version
+docker compose version
+```
+
+### Build
+
+```bash
+# Restore and build the whole solution
+dotnet build MSRFinancialEngine.slnx
+
+# Build a single project
+dotnet build src/MSRFinancialEngine.Api/MSRFinancialEngine.Api.csproj
+```
+
+### Execution
+
+**Option 1 — everything in containers**
 
 ```bash
 docker compose up --build
+# API:     http://localhost:8080
+# Swagger: http://localhost:8080/swagger
 ```
 
-A API sobe em `http://localhost:8080` e o Swagger em `http://localhost:8080/swagger`.
-
-### Opção 2 — Postgres em container, API local
+**Option 2 — Postgres in a container, API local**
 
 ```bash
 docker compose up -d postgres
-dotnet run --project src/MSRFinancialEngine.Api
-```
 
-As migrations são aplicadas automaticamente na inicialização.
-
-A aplicação **recusa iniciar** sem `Jwt:SigningKey` (mínimo 32 bytes) — segredo não fica
-versionado. Para rodar localmente fora do Docker:
-
-```bash
-export Jwt__SigningKey="uma-chave-longa-de-no-minimo-32-bytes"
+# The app refuses to start without a signing key of at least 32 bytes
+export Jwt__SigningKey="a-long-development-key-of-at-least-32-bytes"
 export SeedAdmin__Password="Admin@123456"
+
 dotnet run --project src/MSRFinancialEngine.Api
 ```
 
-Na primeira execução, se não houver nenhum usuário, é criado um administrador com o
-e-mail de `SeedAdmin:Email` e essa senha. Troque-a antes de qualquer uso real.
+Migrations apply automatically on startup (`db.Database.Migrate()` in `Program.cs`). On the very first run, if no user exists, an `Admin` is seeded from `SeedAdmin:Email` / `SeedAdmin:Password`, flagged `mustChangePassword: true`.
 
-### Testes
-
-```bash
-dotnet test
-```
-
-## Autenticação
-
-Toda a API exige token, exceto `POST /api/auth/login` e `GET /health`.
+### First Login
 
 ```bash
+BASE=http://localhost:8080/api
+
 TOKEN=$(curl -s -X POST $BASE/auth/login -H "Content-Type: application/json" \
   -d '{"email":"admin@msrfinancialengine.local","password":"Admin@123456"}' | jq -r .accessToken)
 
 curl $BASE/transactions -H "Authorization: Bearer $TOKEN"
 ```
 
-O login devolve dois tokens: `accessToken` (60 min, usado nas chamadas) e `refreshToken`
-(7 dias, usado só para renovar). O admin criado na primeira execução vem com
-`mustChangePassword: true` — troque a senha inicial antes de qualquer uso real.
+### Dotnet Targets
 
-### Sessão
+| Command | Purpose |
+|---------|---------|
+| `dotnet build MSRFinancialEngine.slnx` | Build every project in the solution |
+| `dotnet run --project src/MSRFinancialEngine.Api` | Run the API locally |
+| `dotnet test` | Run the full xUnit suite |
+| `dotnet ef migrations add <Name> -p src/MSRFinancialEngine.Infrastructure -s src/MSRFinancialEngine.Api` | Add a new EF Core migration |
+| `docker compose up --build` | Build and run Postgres + API in containers |
+| `docker compose up -d postgres` | Start only the database |
+
+### Build Configuration
+
+| Setting | Value | Declared in |
+|---------|-------|-------------|
+| `TargetFramework` | `net8.0` | every `.csproj` |
+| `Nullable` / `ImplicitUsings` | `enable` | every `.csproj` |
+| Docker image (API) | multi-stage, `src/MSRFinancialEngine.Api/Dockerfile` | `docker-compose.yml` |
+| Postgres image | `postgres:16-alpine` | `docker-compose.yml` |
+| `ASPNETCORE_URLS` (container) | `http://+:8080` | `docker-compose.yml` |
+| `InternalsVisibleTo` | `MSRFinancialEngine.Tests` | `MSRFinancialEngine.Api.csproj` |
+
+---
+
+</details>
+
+## 🧪 Automated Tests
+
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+
+### Test Architecture
+
+```mermaid
+flowchart TB
+    subgraph UNIT["🧪 Unit Tests"]
+        M["Matching/*\nAmountComparer · StringSimilarity\nDeterministic · Fuzzy strategies"]
+        IMP["Import/*\nCsv · Ofx · Mt940 · ErpJson · NfeXml"]
+        CUR["Currency/*\nCurrencyConversionServiceTests"]
+    end
+    subgraph INTEG["🔗 Integration Tests"]
+        API["Api/*\nApiTestFactory (WebApplicationFactory)\nAuthentication · Sessions · RateLimit"]
+        MULTI["MultiCompany/*\nCompanyIsolationTests"]
+        WF["Workflow/*\nApprovalWorkflowServiceTests"]
+        AUD["Audit/*, Reports/*, Retention/*"]
+    end
+    subgraph RUNNER["⚙️ Execution"]
+        XU["xUnit 2.5.3"]
+        MEM["EF Core InMemory"]
+        WAF["Mvc.Testing WebApplicationFactory"]
+    end
+
+    UNIT --> XU
+    INTEG --> XU
+    INTEG --> WAF --> MEM
+
+    style UNIT fill:#1e3a5f,color:#fff
+    style INTEG fill:#1a3a1a,color:#fff
+    style RUNNER fill:#3a2a1a,color:#fff
+```
+
+### Test Suite Overview
+
+| Directory | Focus | Example files |
+|-----------|-------|----------------|
+| `tests/.../Api/` | HTTP-level integration | `AuthenticationTests`, `ChangePasswordTests`, `LoginRateLimitTests`, `TokenRotationChainTests`, `SessionLifecycleTests`, `UserManagementTests` |
+| `tests/.../Matching/` | Matching algorithms and concurrency | `DeterministicMatchingStrategyTests`, `FuzzyMatchingStrategyTests`, `MatchingConcurrencyTests`, `CrossCurrencyMatchingTests` |
+| `tests/.../Import/` | Parser correctness per format | `CsvBankStatementImporterTests`, `OfxBankStatementImporterTests`, `Mt940BankStatementImporterTests`, `NfeXmlImporterTests`, `ErpJsonImporterTests` |
+| `tests/.../Workflow/` | Approval decisions and limits | `ApprovalWorkflowServiceTests`, `ApprovalAuthorizationTests` |
+| `tests/.../Audit/` | Archival correctness | `AuditArchiveServiceTests`, `ScheduledArchivingTests` |
+| `tests/.../MultiCompany/` | Tenant isolation | `CompanyIsolationTests` |
+| `tests/.../Currency/`, `Reports/`, `Retention/` | Conversion, reporting, purge policy | `CurrencyConversionServiceTests`, `ReportServiceTests`, `RetentionServiceTests` |
+
+44 test files total across unit and integration suites.
+
+### Running the Tests
 
 ```bash
-# renovar (o refresh token usado é revogado e substituído)
-curl -X POST $BASE/auth/refresh -H "Content-Type: application/json" \
-  -d "{\"refreshToken\":\"$REFRESH\"}"
+# Full suite
+dotnet test
 
-# encerrar a sessão
-curl -X POST $BASE/auth/logout -H "Content-Type: application/json" \
-  -d "{\"refreshToken\":\"$REFRESH\"}"
+# A single project
+dotnet test tests/MSRFinancialEngine.Tests/MSRFinancialEngine.Tests.csproj
 
-# trocar a própria senha (encerra as demais sessões)
-curl -X POST $BASE/auth/change-password -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"currentPassword":"Admin@123456","newPassword":"NovaSenhaSegura@2026"}'
+# Filter by trait or name
+dotnet test --filter "FullyQualifiedName~Matching"
 ```
 
-Refresh tokens são **rotacionados**: cada renovação revoga o token anterior. Se um token
-já revogado for reapresentado — sinal de vazamento — **todas as sessões do usuário são
-derrubadas**, inclusive a legítima.
+### Manual Acceptance Checklist
 
-### Proteção contra força bruta
+| # | Scenario | Expected result |
+|---|----------|-----------------|
+| 1 | `docker compose up --build` | API healthy at `:8080/health`, Swagger reachable |
+| 2 | Login with seeded admin | `accessToken` + `refreshToken` returned, `mustChangePassword: true` |
+| 3 | Change password | Old password rejected on next login, other sessions ended |
+| 4 | Import a CSV twice | Second import reports `duplicates` equal to the row count |
+| 5 | Run matching twice concurrently for the same company | Second call returns 409 |
+| 6 | Create a divergence, assign, decide `ManualMatch` | Divergence transitions to `Resolved` |
+| 7 | Approver exceeds `ApprovalLimitAmount` | 403 with an explanatory message |
+| 8 | Cross-company access via `X-Company-Id` as a non-admin | Ignored; own company data only |
+| 9 | Archive an audit period, then verify | Verification confirms the stored hash matches |
+| 10 | Deactivate a user | Their active sessions stop working immediately |
 
-Duas camadas, configuráveis na seção `Auth`:
+---
 
-| Configuração | Padrão | O que protege |
-|---|---|---|
-| `MaxFailedLoginAttempts` | 5 | Bloqueia a **conta** após N falhas consecutivas |
-| `LockoutMinutes` | 15 | Duração do bloqueio |
-| `LoginRateLimitPerMinute` | 10 | Limita o **IP de origem** (responde 429) |
+</details>
 
-O bloqueio por conta protege um alvo específico; o rate limit por IP cobre varredura de
-e-mails, que o primeiro não pegaria. Um login bem-sucedido zera o contador de falhas.
+## 📊 Metrics & Monitoring
 
-O token carrega usuário, papel e empresa. Duas consequências:
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
 
-- **Decisões são sempre do usuário autenticado.** `POST /divergences/{id}/decide` não
-  aceita `userId` no corpo — não é possível decidir em nome de outra pessoa.
-- **A empresa vem do token**, não de parâmetro do cliente. Um usuário preso à empresa A
-  não enxerga dados da empresa B nem passando `companyId=B` nem forjando o header
-  `X-Company-Id` (que só é aceito de `Admin` sem empresa fixa).
+### Codebase Metrics
 
-## Paginação
+| Metric | Value |
+|--------|-------|
+| Solution projects | 5 (`Domain`, `Application`, `Infrastructure`, `Api`, `Tests`) |
+| Source `.cs` files (`src/`) | ~128 (including migrations) |
+| Test `.cs` files | 44 |
+| API controllers | 12 |
+| Domain entities | 14 |
+| Domain enums | 7 |
+| `ISourceImporter` implementations | 5 |
+| `IMatchingStrategy` implementations | 2 |
+| EF Core migrations | 7 |
+| Background workers | 2 (`ImportJobWorker`, `RetentionWorker`) |
 
-As listagens retornam páginas, nunca a tabela inteira:
+### Runtime Signals (via `EngineMetrics` / `Meter("MSRFinancialEngine")`)
+
+| Metric | What it indicates |
+|--------|--------------------|
+| `msr.transactions.imported` | Normalized volume per company |
+| `msr.transactions.auto_reconciled` | Work the engine saved the team |
+| `msr.divergences.created` | Size of the manual review queue being generated |
+| `msr.decisions.recorded` | Manual decisions, by type |
+| `msr.exchange_rates.missing` | Missing FX rates blocking cross-currency matches |
+| `msr.matching.duration` | Duration of matching engine runs |
+
+> [!NOTE]
+> `OpenTelemetry.Exporter.OpenTelemetryProtocol` and `OpenTelemetry.Api` are deliberately **not** dependencies: every published version carries known advisories ([GHSA-4625-4j76-fww9](https://github.com/advisories/GHSA-4625-4j76-fww9), [GHSA-g94r-2vxg-569j](https://github.com/advisories/GHSA-g94r-2vxg-569j)). Metrics remain collectible via the standard .NET `Meter` API using an out-of-process OpenTelemetry Collector or a custom `MeterListener`.
+
+### Useful Diagnostic Commands
 
 ```bash
-curl "$BASE/transactions?companyId=<ID>&page=1&pageSize=100" -H "Authorization: Bearer $TOKEN"
-```
+# Health check (app + Postgres connectivity)
+curl -s http://localhost:8080/health
 
-```json
-{ "items": [], "page": 1, "pageSize": 100, "totalItems": 0, "totalPages": 0 }
-```
-
-`pageSize` é limitado a 200 — pedidos acima disso são reduzidos, não recusados.
-
-## Formatos de importação suportados
-
-Cada fonte tem um parser próprio que implementa `ISourceImporter`. Adicionar um novo
-formato é criar uma implementação e registrá-la na DI — o núcleo de normalização e
-matching não muda.
-
-| `SourceType` | Valor | Formato | Config (`ConfigJson`) |
-|---|---|---|---|
-| `BankStatementCsv` | 0 | Extrato bancário CSV | `{"delimiter":",","dateFormat":"yyyy-MM-dd","hasHeader":true,"defaultCurrency":"BRL"}` |
-| `BankStatementOfx` | 1 | Extrato bancário OFX | `{"defaultCurrency":"BRL"}` |
-| `ErpJson` | 2 | Exportação de ERP em JSON | `{}` |
-| `InvoiceXmlNfe` | 3 | Nota Fiscal Eletrônica (XML) | `{"defaultCurrency":"BRL"}` |
-| `BankStatementMt940` | 4 | Extrato bancário SWIFT MT940 | `{"defaultCurrency":"BRL"}` |
-
-Fontes e empresas podem ser corrigidas depois de criadas (`PUT /api/sources/{id}`,
-`PUT /api/companies/{id}`) — inclusive o `ConfigJson` do parser, sem precisar criar outra
-fonte. Desativar uma fonte (`"active": false`) faz o sistema **recusar novas importações**
-dela, síncronas ou assíncronas: uma origem descomissionada não deve voltar a alimentar
-o motor por engano.
-
-Reimportar o mesmo arquivo é seguro: a idempotência é garantida por um hash SHA-256
-de empresa + valor + moeda + data + documento + conta + descrição.
-
-## Fluxo de uso
-
-```bash
-BASE=http://localhost:8080/api
-
-# 1. Empresa
-curl -X POST $BASE/companies -H "Content-Type: application/json" \
-  -d '{"name":"Empresa Demo","taxId":"12345678000199","baseCurrencyCode":"BRL"}'
-
-# 2. Fontes (uma por origem de dados)
-curl -X POST $BASE/sources -H "Content-Type: application/json" \
-  -d '{"companyId":"<COMPANY_ID>","name":"Extrato Banco","type":0,"configJson":"{}"}'
-
-# 3. Importar arquivos
-curl -X POST $BASE/import/<SOURCE_ID> -F "file=@extrato.csv"
-
-# 4. Regra de matching
-curl -X POST $BASE/matchingrules -H "Content-Type: application/json" \
-  -d '{"companyId":"<COMPANY_ID>","name":"Deterministico","type":0,
-       "configJson":"{\"toleranceAmount\":0,\"toleranceDays\":2}","priority":1}'
-
-# 5. Rodar o motor de reconciliação
-curl -X POST $BASE/matching/run/<COMPANY_ID>
-
-# 6. Tratar as divergências que sobraram
-curl $BASE/divergences
-curl -X POST $BASE/divergences/<ID>/assign -H "Content-Type: application/json" \
-  -d '{"userId":"<USER_ID>"}'
-curl -X POST $BASE/divergences/<ID>/decide -H "Content-Type: application/json" \
-  -d '{"userId":"<USER_ID>","decision":1,"matchedTransactionId":"<TX_ID>","notes":"casado manualmente"}'
-
-# 7. Relatórios
-curl $BASE/reports/reconciliation-rate/<COMPANY_ID>
-```
-
-## Regras de matching
-
-Regras são dados configuráveis por empresa, executadas em ordem de `Priority`.
-
-**Determinística** (`type: 0`) — casa por chave exata; `ReferenceDoc` igual gera score
-1.0, valor+data dentro da tolerância gera 0.95.
-
-```json
-{"toleranceAmount": 0, "toleranceDays": 2}
-```
-
-**Fuzzy** (`type: 1`) — para o que sobrou, combina similaridade textual da descrição
-(60%) com proximidade de valor (25%) e de data (15%).
-
-```json
-{"minScore": 0.75, "toleranceAmount": 0.05, "toleranceDays": 3}
-```
-
-Pares com score ≥ 0.98 são auto-aprovados. Abaixo disso viram candidatos pendentes de
-revisão, e transações sem par viram divergências.
-
-### Convenção de sinal
-
-Por padrão as regras comparam valores com o mesmo sinal, que é o caso de extrato x ERP.
-
-Para reconciliar **documento contra pagamento** — uma nota fiscal a pagar de `+1250,75`
-contra o débito de `-1250,75` no extrato — habilite `matchOppositeSigns`, que exige
-sinais opostos e compara as magnitudes:
-
-```json
-{"toleranceAmount": 0, "toleranceDays": 2, "matchOppositeSigns": true}
-```
-
-A opção existe nos dois tipos de regra.
-
-## Multi-empresa
-
-O isolamento é aplicado na camada de acesso a dados, não em cada consulta. Envie o
-header `X-Company-Id` e todas as entidades multi-empresa passam a ser filtradas
-automaticamente por query filters globais do EF Core:
-
-```bash
-curl $BASE/transactions -H "X-Company-Id: <COMPANY_ID>"
-```
-
-Sem o header, nenhum filtro é aplicado (jobs internos e operações administrativas).
-Para cruzar empresas deliberadamente no código, use `IgnoreQueryFilters()`.
-
-## Multi-moeda
-
-Taxas de câmbio são armazenadas por data. A conversão usa a taxa vigente na data da
-transação — nunca a taxa atual — para que a reconciliação permaneça auditável.
-
-```bash
-curl -X POST $BASE/exchangerates -H "Content-Type: application/json" \
-  -d '{"currencyCode":"USD","baseCurrencyCode":"BRL","date":"2026-01-10","rateToBase":5.42}'
-```
-
-Para reconciliar entre moedas, habilite `crossCurrency` na regra. O motor converte cada
-lado para a moeda base da empresa e compara lá — uma fatura de USD 100 casa com um
-pagamento de BRL 500 quando a taxa do dia é 5,00:
-
-```json
-{"toleranceAmount": 0, "toleranceDays": 2, "crossCurrency": true}
-```
-
-Transação em moeda estrangeira sem taxa cadastrada para a data não é casada às cegas:
-vira uma divergência com motivo `CurrencyMismatch`, e o resultado da execução informa
-quantas ficaram nessa situação (`missingExchangeRates`).
-
-## Papéis e alçada de aprovação
-
-| Papel | Valor | Pode receber divergência | Pode decidir |
-|---|---|---|---|
-| `Viewer` | 0 | não | não |
-| `Analyst` | 1 | sim | não |
-| `Approver` | 2 | sim | dentro da alçada |
-| `Admin` | 3 | sim | sem limite |
-
-`approvalLimitAmount` define a alçada do aprovador (nulo = sem limite), comparada contra
-o valor absoluto da transação. Tentativas fora da regra retornam **403** explicando o
-motivo, em vez de falharem silenciosamente.
-
-```bash
-curl -X POST $BASE/users -H "Content-Type: application/json" \
-  -d '{"name":"Ana","email":"ana@empresa.com","role":2,"approvalLimitAmount":10000}'
-```
-
-## Importação assíncrona
-
-Para arquivos grandes, enfileire em vez de esperar na requisição. A API responde **202**
-imediatamente e processa em segundo plano:
-
-```bash
-curl -X POST $BASE/import/<SOURCE_ID>/async -H "Authorization: Bearer $TOKEN" \
-  -F "file=@extrato-grande.csv"
-# => 202 { "id": "...", "status": "Queued", ... }
-
-curl $BASE/import/jobs/<JOB_ID> -H "Authorization: Bearer $TOKEN"
-# => { "status": "Completed", "totalParsed": 5000, "imported": 5000, "duplicates": 0 }
-```
-
-**A tabela de jobs é a fila.** Isso tem três consequências práticas:
-
-- **Sobrevive a reinícios.** Um job enfileirado não se perde quando a aplicação cai.
-- **Serve várias instâncias.** A reserva usa `FOR UPDATE SKIP LOCKED`, então cada
-  instância pega um job diferente e nenhum arquivo é processado duas vezes.
-- **Jobs órfãos voltam à fila.** Se a instância morre no meio do processamento, o job
-  fica preso em `Running`; na inicialização, os mais antigos que `StaleJobMinutes` são
-  devolvidos à fila. Reprocessar é seguro porque a importação é idempotente por hash —
-  o que já entrou volta como duplicata, não em dobro.
-
-Um arquivo malformado termina como `Failed` com a mensagem do erro, em vez de sumir sem
-deixar rastro para quem o enviou.
-
-```json
-"ImportWorker": { "PollSeconds": 10, "StaleJobMinutes": 30 }
-```
-
-## Gestão de usuários
-
-```bash
-# desligar quem saiu da empresa (encerra as sessões na hora)
-curl -X POST $BASE/users/<USER_ID>/deactivate -H "Authorization: Bearer $TOKEN"
-
-curl -X POST $BASE/users/<USER_ID>/reactivate -H "Authorization: Bearer $TOKEN"
-
-# senha provisória: nasce marcada para troca no próximo acesso
-curl -X POST $BASE/users/<USER_ID>/reset-password -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" -d '{"newPassword":"Provisoria@2026"}'
-```
-
-Desativar **revoga as sessões ativas** — sem isso o desligado continuaria operando até o
-refresh token expirar. Um administrador não pode desativar a si mesmo. Todas essas
-operações são restritas a `Admin` e registradas na auditoria.
-
-## Reprocessamento
-
-Quando um parser muda, invalide a fonte e reimporte o arquivo original:
-
-```bash
-curl -X POST $BASE/import/<SOURCE_ID>/invalidate
-curl -X POST $BASE/import/<SOURCE_ID> -F "file=@extrato.csv"
-```
-
-A invalidação remove as transações **não reconciliadas** daquela fonte e suas
-divergências; as já reconciliadas são preservadas para não destruir conciliações
-aprovadas nem o rastro de auditoria. Sem invalidar, a reimportação é bloqueada pela
-idempotência de hash.
-
-## Operação
-
-`GET /health` verifica a aplicação e a conectividade com o Postgres — use como
-health check de container ou load balancer.
-
-### Rastreabilidade
-
-Toda resposta traz `X-Correlation-Id`, presente em todas as linhas de log da requisição.
-Se o cliente enviar o header, ele é preservado — assim uma chamada que atravessa
-serviços mantém o mesmo identificador ponta a ponta:
-
-```bash
+# Trace a single request end-to-end
 curl -D - $BASE/transactions -H "Authorization: Bearer $TOKEN" \
-  -H "X-Correlation-Id: pedido-12345"
+  -H "X-Correlation-Id: request-12345"
+
+# Inspect Postgres directly (via the compose container)
+docker exec -it msr-financial-engine-postgres psql -U msr_user -d msr_financial_engine \
+  -c "SELECT status, count(*) FROM \"ImportJobs\" GROUP BY status;"
+
+# Tail API container logs
+docker logs -f msr-financial-engine-api
 ```
 
-### Métricas
+### Standardized Result / Status Codes
 
-Publicadas via `Meter` do .NET (`MSRFinancialEngine`), coletáveis por OpenTelemetry ou
-qualquer listener, sem prender o código a um exportador:
+| Code | Meaning | Where |
+|------|---------|-------|
+| `200 OK` | Successful read/update | Most `GET`/`PUT` |
+| `201 Created` | Resource created | `POST /companies`, `/sources`, `/users`, ... |
+| `202 Accepted` | Async import job queued | `POST /import/{sourceId}/async` |
+| `400 Bad Request` | Validation failure | `ExceptionHandlingMiddleware` shape |
+| `401 Unauthorized` | Missing/invalid/expired token, or leaked refresh token | JWT middleware, `AuthService` |
+| `403 Forbidden` | Role/approval-limit/tenant violation | `ApprovalWorkflowService`, controllers |
+| `409 Conflict` | Concurrent matching run for the same company | `PostgresMatchingRunGuard` |
+| `429 Too Many Requests` | Login rate limit exceeded | `AddRateLimiter` "login" policy |
 
-| Métrica | O que indica |
-|---|---|
-| `msr.transactions.imported` | Volume normalizado por empresa |
-| `msr.transactions.auto_reconciled` | Trabalho que o motor poupou do time |
-| `msr.divergences.created` | Fila de revisão manual sendo gerada |
-| `msr.decisions.recorded` | Decisões manuais, por tipo |
-| `msr.exchange_rates.missing` | Taxas de câmbio faltando |
-| `msr.matching.duration` | Duração das execuções do motor |
+---
 
-**Sobre exportação:** os pacotes `OpenTelemetry.Exporter.OpenTelemetryProtocol` e
-`OpenTelemetry.Api` carregam vulnerabilidades conhecidas em todas as versões publicadas
-até hoje ([GHSA-4625-4j76-fww9](https://github.com/advisories/GHSA-4625-4j76-fww9),
-[GHSA-g94r-2vxg-569j](https://github.com/advisories/GHSA-g94r-2vxg-569j)), então não são
-uma dependência deste projeto — não vale embarcar vulnerabilidade conhecida num sistema
-financeiro por conveniência de fiação.
+</details>
 
-Como as métricas usam o `Meter` padrão do .NET, elas são coletáveis sem esses pacotes:
-use a auto-instrumentação do OpenTelemetry Collector (que roda fora do processo) ou um
-`MeterListener` próprio. Quando os avisos forem resolvidos upstream, ligar o exportador
-no processo é acrescentar o pacote e algumas linhas em `Program.cs`.
+## ⚠️ Known Limitations
 
-### Retenção
+<details>
+<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
 
-Um worker diário expurga o que cresce indefinidamente:
+> [!IMPORTANT]
+> This is a real, working reconciliation engine, but several production-hardening decisions are deliberately deferred and documented rather than silently skipped.
 
-```json
-"Retention": { "RefreshTokenDays": 30, "ImportJobDays": 90, "AuditEventDays": 0 }
-```
+| Category | Issue | Status |
+|----------|-------|--------|
+| 📊 **Observability** | No bundled OpenTelemetry exporter, by deliberate choice (known CVEs upstream) | ➕ Intentional — collect via external collector / `MeterListener` |
+| 🔓 **Token revocation** | No server-side deny-list for access tokens; only refresh tokens are revocable | ⚠️ Open — mitigated by a short 60-minute access-token lifetime |
+| 📄 **Config validation** | `ConfigJson` fields are free-form; malformed JSON fails at first use, not at save time | ⚠️ Open — add schema validation per `SourceType`/`MatchingRuleType` |
+| 🗂️ **Archive durability** | `Retention:AuditArchivePath` must be a durable volume; nothing prevents pointing it at ephemeral storage | ⚠️ Open — add a startup check |
+| 🧪 **Test isolation** | Some suites use `EfCore.InMemory`, which does not exercise PostgreSQL-specific behavior (advisory locks, `SKIP LOCKED`) | ⚠️ Open — extend with a containerized Postgres test track |
+| 🔐 **PII encryption** | User email/name stored in clear text | ⚠️ Open — column-level encryption if regulatory scope grows |
+| 🌱 **Dev secrets in compose** | Default `docker-compose.yml` values are meant for local development only | ➕ Intentional — documented, override required for real environments |
+| 🧾 **Queue technology** | `docs/architecture.md` still lists a message-queue decision (Channels vs. RabbitMQ vs. Azure Service Bus) as open | ✅ Fixed — resolved in code via the Postgres job-table queue (`FOR UPDATE SKIP LOCKED`) |
+| 🌍 **Localization** | API messages and the architecture doc are primarily Portuguese | ➕ Intentional — domain and initial audience are Brazilian |
+| 🧮 **Reporting depth** | `ReportService` covers reconciliation rate, aging and decisions, not yet trend/forecast analytics | ⬜ Planned |
 
-Só saem refresh tokens já revogados ou vencidos, e jobs já finalizados — nunca um job
-em andamento ou na fila, por mais antigo que seja.
+> [!TIP]
+> The single highest-value next step is adding access-token revocation (a short-lived deny-list keyed by `jti`), since it closes the one authentication gap not already covered by refresh-token rotation and leak detection.
 
-`AuditEventDays: 0` **desativa** o expurgo da auditoria, e é o padrão de propósito:
-auditoria é dado de conformidade, e apagá-la sem uma política explícita do negócio
-destruiria justamente a evidência que o sistema existe para produzir.
+</details>
 
-### Arquivamento da auditoria
+---
 
-Mesmo com `AuditEventDays` configurado, **só sai da base o que já foi copiado para
-fora dela** — a segurança é por construção, não por confiar que alguém arquivou antes:
+<div align="center">
 
-```bash
-# copia o período para um arquivo JSON Lines fora do banco
-curl -X POST $BASE/reports/audit-archive -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"fromUtc":"2026-01-01T00:00:00","toUtc":"2026-01-31T23:59:59"}'
+---
 
-# confere se a cópia ainda bate com o hash registrado
-curl $BASE/reports/audit-archive/<ID>/verify -H "Authorization: Bearer $TOKEN"
-```
+### 💹 MSR Financial Engine
 
-Cada arquivo guarda o SHA-256 do conteúdo, então adulteração posterior é detectável.
-Períodos que alcançam o presente são recusados, e rearquivar um período já coberto não
-duplica nada — o controle é **por evento**, não por janela: cada evento copiado recebe
-uma marca `ArchivedAtUtc`, e só o que está marcado pode ser expurgado. Um evento que
-chegue atrasado, com data dentro de um período já arquivado, é alcançado na passada
-seguinte em vez de ser dado como copiado sem estar no arquivo.
+*Reconcile everything, trust the audit trail.*
 
-Para não depender de alguém disparar o endpoint, ligue o arquivamento automático:
+[![.NET 8](https://img.shields.io/badge/Built%20with-.NET%208-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![PostgreSQL](https://img.shields.io/badge/Data-PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Multi-tenant](https://img.shields.io/badge/Design-Multi--tenant-6A1B9A?style=flat-square)]()
+[![Auditable](https://img.shields.io/badge/Trail-Immutable%20Audit-2E7D32?style=flat-square)]()
 
-```json
-"Retention": { "AutoArchiveAudit": true, "AuditArchiveLagDays": 1 }
-```
-
-O worker arquiva antes de expurgar (a ordem inversa não removeria nada) e a defasagem
-evita fechar uma janela que ainda pode receber eventos atrasados.
-
-Configure `Retention:AuditArchivePath` para um **volume durável** — arquivar num disco
-efêmero que some com o contêiner não arquiva nada.
-
-### Execuções concorrentes do matching
-
-`POST /matching/run/{companyId}` é exclusivo por empresa: uma segunda chamada enquanto a
-primeira roda recebe **409**, em vez de reconciliar o mesmo conjunto duas vezes. A trava
-usa advisory lock do PostgreSQL, então vale entre instâncias da aplicação — não apenas
-dentro de um processo.
-
-## Auditoria
-
-Toda ação relevante (importação, match automático, atribuição, decisão manual) gera um
-evento imutável em `audit_events`, exportável por período:
-
-```bash
-curl "$BASE/reports/audit-export?from=2026-01-01T00:00:00&to=2026-12-31T00:00:00"
-```
-
-## Estrutura
+<br/>
 
 ```
-src/
-  MSRFinancialEngine.Domain           entidades e enums
-  MSRFinancialEngine.Application      importadores, matching, workflow, auditoria, relatórios
-  MSRFinancialEngine.Infrastructure   EF Core, DbContext, repositórios, migrations
-  MSRFinancialEngine.Api              controllers, DI, Swagger
-tests/
-  MSRFinancialEngine.Tests            testes unitários e de integração
+"A reconciliation you cannot audit is just a guess with extra steps.
+ Match what you can prove, and route the rest to a human."
 ```
 
-Dependências apontam para dentro: `Api → Infrastructure → Application → Domain`.
-O `Domain` não depende de nada, e o `Application` não conhece EF Core (acessa dados
-por `IRepository<T>`).
+</div>
