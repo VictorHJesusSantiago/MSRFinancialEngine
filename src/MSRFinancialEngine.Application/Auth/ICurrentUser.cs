@@ -8,6 +8,7 @@ public interface ICurrentUser
     Guid? CompanyId { get; }
     UserRole? Role { get; }
     bool IsAuthenticated { get; }
+    bool MustChangePassword { get; }
 
     Guid RequireUserId();
 }

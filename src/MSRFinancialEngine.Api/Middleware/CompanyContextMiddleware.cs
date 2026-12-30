@@ -17,6 +17,12 @@ public class CompanyContextMiddleware
 
     public async Task InvokeAsync(HttpContext context, ICompanyContext companyContext, ICurrentUser currentUser)
     {
+        if (currentUser.IsAuthenticated && currentUser.MustChangePassword && !IsAllowedDuringPasswordChange(context))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
         if (currentUser.CompanyId is { } tokenCompanyId)
         {
             companyContext.SetCompany(tokenCompanyId);
@@ -27,7 +33,25 @@ public class CompanyContextMiddleware
         {
             companyContext.SetCompany(requestedCompanyId);
         }
+        else if (currentUser.IsAuthenticated && currentUser.Role != UserRole.Admin)
+        {
+            // A missing tenant claim must never turn the global query filters off.
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
 
         await _next(context);
+    }
+
+    private static bool IsAllowedDuringPasswordChange(HttpContext context)
+    {
+        var path = context.Request.Path;
+        return (path == "/api/auth/login" && HttpMethods.IsPost(context.Request.Method))
+            || (path == "/api/auth/change-password" && HttpMethods.IsPost(context.Request.Method))
+            || (path == "/api/auth/logout" && HttpMethods.IsPost(context.Request.Method))
+            || (path == "/api/auth/refresh" && HttpMethods.IsPost(context.Request.Method))
+            || (path == "/api/auth/me" && HttpMethods.IsGet(context.Request.Method))
+            || (path == "/health" && HttpMethods.IsGet(context.Request.Method))
+            || path.StartsWithSegments("/swagger");
     }
 }

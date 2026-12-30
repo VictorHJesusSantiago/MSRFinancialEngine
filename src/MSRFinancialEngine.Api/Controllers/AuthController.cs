@@ -76,7 +76,8 @@ public class AuthController : ControllerBase
     {
         UserId = _currentUser.UserId,
         Role = _currentUser.Role?.ToString(),
-        CompanyId = _currentUser.CompanyId
+        CompanyId = _currentUser.CompanyId,
+        MustChangePassword = _currentUser.MustChangePassword
     });
 
     private static TokenResponse ToResponse(LoginResult result) => new(

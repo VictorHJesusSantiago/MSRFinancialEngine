@@ -36,10 +36,12 @@ public class UsersController : ControllerBase
         _currentUser = currentUser;
     }
 
+    [Authorize(Roles = nameof(UserRole.Admin) + "," + nameof(UserRole.Approver))]
     [HttpGet]
     public ActionResult<PagedResult<UserResponse>> GetAll([FromQuery] PageRequest pagination) =>
         Ok(_users.Query().OrderBy(u => u.Name).Select(u => ToResponse(u)).ToPagedResult(pagination));
 
+    [Authorize(Roles = nameof(UserRole.Admin) + "," + nameof(UserRole.Approver))]
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<UserResponse>> GetById(Guid id, CancellationToken ct)
     {
@@ -51,6 +53,9 @@ public class UsersController : ControllerBase
     [HttpPost]
     public async Task<ActionResult<UserResponse>> Create(CreateUserRequest request, CancellationToken ct)
     {
+        if (_currentUser.CompanyId is { } currentCompanyId && request.CompanyId != currentCompanyId)
+            return Forbid();
+
         var id = await _authService.CreateUserAsync(new CreateUserCommand
         {
             Name = request.Name,
