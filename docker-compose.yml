@@ -5,9 +5,9 @@ services:
     environment:
       POSTGRES_DB: msr_financial_engine
       POSTGRES_USER: msr_user
-      POSTGRES_PASSWORD: msr_password
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - msr_postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -25,13 +25,13 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=msr_financial_engine;Username=msr_user;Password=msr_password"
+      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=msr_financial_engine;Username=msr_user;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
-      Jwt__SigningKey: "${JWT_SIGNING_KEY:-desenvolvimento-chave-local-nao-use-em-producao}"
-      SeedAdmin__Password: "${SEED_ADMIN_PASSWORD:-Admin@123456}"
+      Jwt__SigningKey: "${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}"
+      SeedAdmin__Password: "${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD in .env}"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
 
 volumes:
   msr_postgres_data:

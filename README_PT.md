@@ -40,8 +40,8 @@
 
 ![Controllers](https://img.shields.io/badge/Controllers-12-512BD4?style=flat-square)
 ![Import Formats](https://img.shields.io/badge/Import%20Formats-5-2496ED?style=flat-square)
-![Test Files](https://img.shields.io/badge/Test%20Files-44-5C2D91?style=flat-square)
-![Migrations](https://img.shields.io/badge/EF%20Migrations-7-336791?style=flat-square)
+![Test Files](https://img.shields.io/badge/Test%20Files-38-5C2D91?style=flat-square)
+![Migrations](https://img.shields.io/badge/EF%20Migrations-8-336791?style=flat-square)
 ![Projects](https://img.shields.io/badge/Solution%20Projects-5-512BD4?style=flat-square)
 
 </div>
@@ -120,15 +120,15 @@ A solução segue uma **direção de dependência em camadas** estrita — `Api 
 | Objetivo | Descrição |
 |-----------|-------------|
 | 📥 **Ingestão multi-formato** | Faz o parse de CSV, OFX, MT940, JSON de ERP e XML de NF-e para um único formato canônico via `ISourceImporter` |
-| 🔁 **Imports idempotentes** | Rejeita arquivos duplicados pelo hash SHA-256 de empresa + valor + moeda + data + documento + conta + descrição |
+| Imports idempotentes | Fingerprints SHA-256 ignoram registros iguais em reimports sequenciais; corrida de gravacao concorrente permanece registrada como M5. |
 | 🎯 **Matching determinístico** | Comparação por chave exata (documento de referência, ou valor + data dentro de tolerância) roda primeiro e de forma barata |
 | 🧮 **Matching difuso (fuzzy)** | Score ponderado combinando similaridade de descrição (60%), proximidade de valor (25%) e proximidade de data (15%) |
 | ⚖️ **Workflow de divergência** | Transações sem match viram registros `Divergence` com motivo tipado, atribuíveis e auditáveis |
 | 🏢 **Isolamento multi-empresa** | Filtragem por `CompanyId` imposta na camada de acesso a dados via global query filters do EF Core |
 | 💱 **Multi-moeda, câmbio auditável** | A conversão usa a taxa de câmbio armazenada para a data da própria transação, nunca a taxa de hoje |
 | 🔐 **Auth JWT com rotação** | Access + refresh tokens, rotação de refresh e revogação de sessão completa ao reutilizar um token revogado |
-| 📊 **Trilha de auditoria imutável** | Todo import, match, atribuição e decisão grava um `AuditEvent`, arquivável e verificável por hash |
-| ⏱️ **Imports assíncronos e à prova de falhas** | Arquivos grandes são enfileirados como linhas `ImportJob` reivindicadas com `FOR UPDATE SKIP LOCKED`, seguras entre reinicializações |
+| Historico de auditoria verificavel | Acoes relevantes gravam um AuditEvent; copias arquivadas podem ser verificadas por hash. |
+| Imports assincronos e resistentes a falhas | Uploads enviados pela rota assincrona viram linhas ImportJob reivindicadas com FOR UPDATE SKIP LOCKED, seguras entre reinicializacoes. |
 
 ---
 
@@ -364,7 +364,7 @@ flowchart LR
 | 🚦 **Pipeline de Middleware** | `RequestContextMiddleware`, `ExceptionHandlingMiddleware`, `CompanyContextMiddleware` | Preocupações transversais (correlation id, formato de erro, escopo de tenant) compostas declarativamente |
 | 🔎 **Global Query Filter (multi-tenancy)** | `FinancialEngineDbContext` + `EntityConfigurations` | Isolamento de empresa imposto uma única vez, centralmente, em vez de disciplina por consulta |
 | 🗃️ **Unit of Work (implícito)** | `FinancialEngineDbContext.SaveChangesAsync` por escopo de requisição | Cada requisição HTTP confirma uma única transação consistente |
-| 🔁 **Idempotent Consumer** | Hash SHA-256 em `RawImportedTransaction` antes da inserção | Reimportar o mesmo arquivo nunca duplica transações |
+| Idempotent Consumer | Fingerprint SHA-256 da transacao conferido antes da insercao | Reimports sequenciais ignoram linhas conhecidas; duplicatas concorrentes continuam como corrida M5. |
 | 🏗️ **Background Worker (Competing Consumers)** | `ImportJobWorker`, `RetentionWorker` com `FOR UPDATE SKIP LOCKED` | Múltiplas instâncias da API podem processar a mesma fila de jobs sem processamento duplicado |
 | 🛡️ **Guard Clause** | Checagens de papel/empresa em todo o `ApprovalWorkflowService`, controllers | Falhas de autorização retornam 403 explícitos em vez de degradar silenciosamente |
 
@@ -412,7 +412,7 @@ MSRFinancialEngine/
 │   │   ├── 📂 Audit/                           # FileSystemAuditArchiveStore
 │   │   ├── 📂 Auth/                            # DatabaseSeeder, JwtTokenIssuer, JwtOptions
 │   │   ├── 📂 Import/                          # ImportJobWorker, PostgresImportJobClaimer
-│   │   ├── 📂 Persistence/                     # FinancialEngineDbContext, EfRepository, 7 migrations
+│   │   ├── 📂 Persistence/                     # FinancialEngineDbContext, EfRepository, 8 migrations
 │   │   ├── 📂 Retention/                       # RetentionWorker
 │   │   └── 📄 DependencyInjection.cs           # AddFinancialEngineInfrastructure()
 │   │
@@ -425,7 +425,7 @@ MSRFinancialEngine/
 │       └── 📄 MSRFinancialEngine.Api.http      # Coleção de requisições HTTP manuais
 │
 ├── 📂 tests/
-│   └── 📂 MSRFinancialEngine.Tests/            # 44 arquivos de teste (xUnit)
+│   └── 📂 MSRFinancialEngine.Tests/            # 38 arquivos-fonte C# de teste (xUnit)
 │       ├── 📂 Api/                             # Testes de integração via ApiTestFactory
 │       ├── 📂 Audit/, Currency/, Import/, Matching/, MultiCompany/, Reports/, Retention/, Workflow/
 │
@@ -528,7 +528,7 @@ O arquivamento é por evento, não por janela: um evento que chega atrasado dent
 | `FinancialEngineDbContext` | Contexto do EF Core; global query filters aplicam isolamento por `CompanyId` automaticamente quando `ICompanyContext` carrega um tenant |
 | `EfRepository<T>` | Implementação genérica de `IRepository<T>`, o único lugar onde a camada Application toca o EF Core indiretamente |
 | `EntityConfigurations` | Mapeamentos via Fluent API para todas as entidades |
-| Migrations (7) | `InitialCreate` → `FixTransactionDateColumnType` → `AddUserRolesAndApprovalLimits` → `AddUserPasswordHash` → `AddRefreshTokensAndLoginLockout` → `AddImportJobs` → `AddAuditArchives` → `AddAuditEventArchivedMark` |
+| Migrations (8) | `InitialCreate` → `FixTransactionDateColumnType` → `AddUserRolesAndApprovalLimits` → `AddUserPasswordHash` → `AddRefreshTokensAndLoginLockout` → `AddImportJobs` → `AddAuditArchives` → `AddAuditEventArchivedMark` |
 | `JwtTokenIssuer` | Emite tokens de access (60 min) e refresh (7 dias) |
 | `Pbkdf2PasswordHasher` | Hash de senha baseado em PBKDF2 (`IPasswordHasher`) |
 | `DatabaseSeeder` | Cria o primeiro usuário `Admin` na inicialização com base vazia, a partir da configuração `SeedAdmin` |
@@ -610,7 +610,7 @@ O arquivamento é por evento, não por janela: um evento que chega atrasado dent
 | **RF-05** | O sistema deve importar dados de ERP em formato JSON | 🔴 Alta | ✅ Implementado |
 | **RF-06** | O sistema deve importar notas fiscais eletrônicas brasileiras (NF-e) em formato XML | 🟡 Média | ✅ Implementado |
 | **RF-07** | O sistema deve rejeitar imports duplicados via hashing de conteúdo | 🔴 Alta | ✅ Implementado |
-| **RF-08** | O sistema deve suportar import assíncrono para arquivos grandes, retornando 202 | 🟡 Média | ✅ Implementado |
+| **RF-08** | O sistema deve suportar jobs de importacao assincrona para uploads e retornar 202 | Media | Implementado |
 | **RF-09** | O sistema deve expor o status do job de import via `GET /api/import/jobs/{id}` | 🟡 Média | ✅ Implementado |
 | **RF-10** | O sistema deve executar o matching determinístico antes do matching difuso | 🔴 Alta | ✅ Implementado |
 | **RF-11** | O sistema deve calcular um score de matching difuso a partir de descrição, valor e data | 🔴 Alta | ✅ Implementado |
@@ -621,7 +621,7 @@ O arquivamento é por evento, não por janela: um evento que chega atrasado dent
 | **RF-16** | O sistema deve impor limites de aprovação por papel | 🟡 Média | ✅ Implementado |
 | **RF-17** | O sistema deve suportar matching entre moedas usando taxas de câmbio armazenadas | 🟡 Média | ✅ Implementado |
 | **RF-18** | O sistema deve isolar todas as consultas por empresa via o tenant derivado do JWT | 🔴 Alta | ✅ Implementado |
-| **RF-19** | O sistema deve registrar um evento de auditoria imutável para cada ação relevante | 🔴 Alta | ✅ Implementado |
+| **RF-19** | O sistema deve registrar um evento de auditoria para cada acao relevante | Alta | Implementado |
 | **RF-20** | O sistema deve exportar eventos de auditoria para um intervalo de datas | 🟡 Média | ✅ Implementado |
 | **RF-21** | O sistema deve arquivar eventos de auditoria em um armazenamento de arquivo durável, com verificação por hash | 🟡 Média | ✅ Implementado |
 | **RF-22** | O sistema deve suportar arquivamento automático agendado de auditoria | 🟢 Baixa | ✅ Implementado |
@@ -792,6 +792,7 @@ erDiagram
 | Seção | Chave | Padrão | Finalidade |
 |---------|-----|---------|---------|
 | `Jwt` | `SigningKey` / `Issuer` / `Audience` | — (obrigatório, ≥32 bytes) | Assinatura e validação de token |
+| `ConnectionStrings` | `Postgres` | — (obrigatória por variável de ambiente ou secret manager) | Conexão PostgreSQL; o repositório não inclui senha padrão |
 | `SeedAdmin` | `Email` / `Password` | — | Primeiro administrador criado em banco de dados vazio |
 | `Auth` | `MaxFailedLoginAttempts` / `LockoutMinutes` / `LoginRateLimitPerMinute` | 5 / 15 / 10 | Proteção contra força bruta |
 | `ImportWorker` | `PollSeconds` / `StaleJobMinutes` | 10 / 30 | Cadência do worker de import assíncrono e recuperação de job travado |
@@ -947,8 +948,10 @@ flowchart LR
 | 🔓 **JWT sem lista de revogação embutida** | Um access token roubado permanece válido até expirar em 60 minutos | Introduzir um token de curta duração + deny-list no servidor, ou reduzir o tempo de vida do token |
 | 🐘 **Advisory locks têm escopo de sessão** | Uma queda abrupta de conexão em meio a uma execução pode, em raros casos, deixar a execução parecendo travada brevemente | Combinar com timeout de lock / checagem de heartbeat |
 | 🧪 **Provider EF `InMemory` usado nos testes** | Alguns comportamentos específicos do PostgreSQL (advisory locks, `FOR UPDATE SKIP LOCKED`) não são exercitados por todos os testes em memória | Complementar com uma suíte de testes de Postgres baseada em container para esses caminhos |
-| 🌱 **`SeedAdmin:Password` pode ficar no padrão no compose de dev** | Credencial de admin previsível se os padrões do `docker-compose.yml` forem levados sem alteração para um ambiente real | Sempre sobrescrever `SEED_ADMIN_PASSWORD` e `JWT_SIGNING_KEY` fora do desenvolvimento local |
+| 🌱 **Compose exige segredos locais** | A stack não contém senhas padrão versionadas e vincula as portas do host ao loopback | Copie `.env.example` para `.env`, defina valores únicos e mantenha `.env` privado |
 | 📄 **Campos `ConfigJson` são strings livres** | JSON malformado em `Source.ConfigJson` ou `MatchingRule.ConfigJson` falha no momento do parse, não no momento de salvar | Adicionar validação de schema na gravação, por `SourceType`/`MatchingRuleType` |
+| Limites de upload | A API nao define limite proprio por arquivo/corpo; imports assincronos copiam arquivos para staging, entao limites apenas no host/proxy podem permitir consumo excessivo de memoria ou disco (M2). | Impor limite na aplicacao antes de parsear/copiar e responder 413. |
+| Escritas financeiras concorrentes | Deduplicacao por hash e decisoes de divergencia podem entrar em corrida quando requisicoes concorrentes passam pelas leituras iniciais (M5). | Adicionar unicidade (CompanyId, Hash) e transicoes condicionais em transacao. |
 | 🗂️ **Arquivos de auditoria arquivados vivem no caminho de sistema de arquivos configurado** | Um volume de container efêmero para `Retention:AuditArchivePath` não arquiva nada de forma durável | A documentação já alerta sobre isso; reforçar com uma checagem na inicialização contra um mount durável |
 | 🔍 **Sem criptografia em nível de campo para PII em `ApplicationUser`** | E-mail e nome são armazenados em texto claro no banco de dados | Aceitável para o escopo atual; adicionar criptografia em nível de coluna se o escopo regulatório aumentar |
 
@@ -987,6 +990,8 @@ dotnet build src/MSRFinancialEngine.Api/MSRFinancialEngine.Api.csproj
 **Opção 1 — tudo em containers**
 
 ```bash
+# Copie .env.example para .env e preencha os três valores antes de iniciar.
+cp .env.example .env
 docker compose up --build
 # API:     http://localhost:8080
 # Swagger: http://localhost:8080/swagger
@@ -995,16 +1000,22 @@ docker compose up --build
 **Opção 2 — Postgres em container, API local**
 
 ```bash
+# Defina POSTGRES_PASSWORD em .env antes de iniciar o Postgres.
+cp .env.example .env
 docker compose up -d postgres
 
-# A aplicação se recusa a iniciar sem uma chave de assinatura de pelo menos 32 bytes
-export Jwt__SigningKey="a-long-development-key-of-at-least-32-bytes"
-export SeedAdmin__Password="Admin@123456"
+# Defina estas variáveis no shell da API; use a mesma senha do banco em .env.
+export ConnectionStrings__Postgres="Host=localhost;Port=5432;Database=msr_financial_engine;Username=msr_user;Password=<POSTGRES_PASSWORD>"
+export Jwt__SigningKey="<valor-aleatorio-unico-com-pelo-menos-32-bytes>"
+export SEED_ADMIN_PASSWORD="<senha-admin-forte-e-unica>"
+export SeedAdmin__Password="$SEED_ADMIN_PASSWORD"
 
 dotnet run --project src/MSRFinancialEngine.Api
 ```
 
 As migrations são aplicadas automaticamente na inicialização (`db.Database.Migrate()` em `Program.cs`). Na primeiríssima execução, se nenhum usuário existir, um `Admin` é criado a partir de `SeedAdmin:Email` / `SeedAdmin:Password`, marcado com `mustChangePassword: true`.
+
+As portas do Compose ficam vinculadas a `127.0.0.1`. Veja a [configuração local de segredos](docs/security.md) antes de iniciar a stack.
 
 ### Primeiro Login
 
@@ -1012,7 +1023,7 @@ As migrations são aplicadas automaticamente na inicialização (`db.Database.Mi
 BASE=http://localhost:8080/api
 
 TOKEN=$(curl -s -X POST $BASE/auth/login -H "Content-Type: application/json" \
-  -d '{"email":"admin@msrfinancialengine.local","password":"Admin@123456"}' | jq -r .accessToken)
+  -d "{\"email\":\"admin@msrfinancialengine.local\",\"password\":\"$SEED_ADMIN_PASSWORD\"}" | jq -r .accessToken)
 
 curl $BASE/transactions -H "Authorization: Bearer $TOKEN"
 ```
@@ -1090,7 +1101,7 @@ flowchart TB
 | `tests/.../MultiCompany/` | Isolamento de tenant | `CompanyIsolationTests` |
 | `tests/.../Currency/`, `Reports/`, `Retention/` | Conversão, relatórios, política de purga | `CurrencyConversionServiceTests`, `ReportServiceTests`, `RetentionServiceTests` |
 
-44 arquivos de teste no total, entre suítes unitárias e de integração.
+38 arquivos-fonte C# de teste no total, entre suites unitarias e de integracao.
 
 ### Executando os Testes
 
@@ -1112,7 +1123,7 @@ dotnet test --filter "FullyQualifiedName~Matching"
 | 1 | `docker compose up --build` | API saudável em `:8080/health`, Swagger acessível |
 | 2 | Login com o admin criado (seed) | `accessToken` + `refreshToken` retornados, `mustChangePassword: true` |
 | 3 | Alterar senha | Senha antiga rejeitada no próximo login, outras sessões encerradas |
-| 4 | Importar um CSV duas vezes | Segundo import reporta `duplicates` igual à quantidade de linhas |
+| 4 | Importar o mesmo CSV duas vezes em sequencia | Segundo import reporta `duplicates` igual à quantidade de linhas |
 | 5 | Rodar o matching duas vezes concorrentemente para a mesma empresa | Segunda chamada retorna 409 |
 | 6 | Criar uma divergência, atribuir, decidir `ManualMatch` | Divergência transita para `Resolved` |
 | 7 | Approver excede o `ApprovalLimitAmount` | 403 com mensagem explicativa |
@@ -1134,14 +1145,14 @@ dotnet test --filter "FullyQualifiedName~Matching"
 | Métrica | Valor |
 |--------|-------|
 | Projetos da solução | 5 (`Domain`, `Application`, `Infrastructure`, `Api`, `Tests`) |
-| Arquivos `.cs` de código (`src/`) | ~128 (incluindo migrations) |
-| Arquivos `.cs` de teste | 44 |
+| Arquivos `.cs` de código (`src/`) | 102 (incluindo migrations) |
+| Arquivos `.cs` de teste | 38 |
 | Controllers da API | 12 |
 | Entidades de domínio | 14 |
 | Enums de domínio | 7 |
 | Implementações de `ISourceImporter` | 5 |
 | Implementações de `IMatchingStrategy` | 2 |
-| Migrations do EF Core | 7 |
+| Migrations do EF Core | 8 |
 | Background workers | 2 (`ImportJobWorker`, `RetentionWorker`) |
 
 ### Sinais em Tempo de Execução (via `EngineMetrics` / `Meter("MSRFinancialEngine")`)
@@ -1209,7 +1220,7 @@ docker logs -f msr-financial-engine-api
 | 🗂️ **Durabilidade do arquivamento** | `Retention:AuditArchivePath` precisa ser um volume durável; nada impede apontá-lo para armazenamento efêmero | ⚠️ Aberto — adicionar uma checagem na inicialização |
 | 🧪 **Isolamento de testes** | Algumas suítes usam `EfCore.InMemory`, que não exercita comportamento específico do PostgreSQL (advisory locks, `SKIP LOCKED`) | ⚠️ Aberto — estender com uma trilha de testes de Postgres containerizado |
 | 🔐 **Criptografia de PII** | E-mail/nome do usuário armazenados em texto claro | ⚠️ Aberto — criptografia em nível de coluna se o escopo regulatório crescer |
-| 🌱 **Segredos de dev no compose** | Os valores padrão do `docker-compose.yml` são destinados apenas ao desenvolvimento local | ➕ Intencional — documentado, sobreposição obrigatória para ambientes reais |
+| Segredos locais | O Compose exige `POSTGRES_PASSWORD`, `JWT_SIGNING_KEY` e `SEED_ADMIN_PASSWORD` locais; nenhum segredo padrao foi versionado. | Mantenha `.env` privado e use valores unicos no deploy. |
 | 🧾 **Tecnologia de fila** | `docs/architecture.md` ainda lista uma decisão de message queue (Channels vs. RabbitMQ vs. Azure Service Bus) como em aberto | ✅ Corrigido — resolvido no código via a fila baseada em tabela do Postgres (`FOR UPDATE SKIP LOCKED`) |
 | 🌍 **Localização** | As mensagens da API e o documento de arquitetura estão primariamente em português | ➕ Intencional — domínio e público inicial são brasileiros |
 | 🧮 **Profundidade de relatórios** | `ReportService` cobre taxa de reconciliação, aging e decisões, ainda sem analytics de tendência/previsão | ⬜ Planejado |
@@ -1232,7 +1243,7 @@ docker logs -f msr-financial-engine-api
 [![.NET 8](https://img.shields.io/badge/Built%20with-.NET%208-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![PostgreSQL](https://img.shields.io/badge/Data-PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Multi-tenant](https://img.shields.io/badge/Design-Multi--tenant-6A1B9A?style=flat-square)]()
-[![Auditable](https://img.shields.io/badge/Trail-Immutable%20Audit-2E7D32?style=flat-square)]()
+[![Auditable](https://img.shields.io/badge/Trail-Hash-Verifiable%20Audit%20Archives-2E7D32?style=flat-square)]()
 
 <br/>
 
