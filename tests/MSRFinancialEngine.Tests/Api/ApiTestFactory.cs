@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using MSRFinancialEngine.Application.Auth;
 using MSRFinancialEngine.Domain;
 using MSRFinancialEngine.Domain.Entities;
@@ -15,10 +16,15 @@ namespace MSRFinancialEngine.Tests.Api;
 public class ApiTestFactory : WebApplicationFactory<Program>
 {
     private readonly string _databaseName = Guid.NewGuid().ToString();
+    private static readonly Guid DefaultCompanyId = Guid.Parse("c60f4f9e-4159-4d94-bcc8-62f3f8e05f82");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.ConfigureLogging(logging =>
+        {
+            logging.ClearProviders();
+        });
 
         builder.UseSetting("ConnectionStrings:Postgres", "Host=unused");
         builder.UseSetting("Jwt:SigningKey", "chave-de-teste-com-mais-de-32-bytes-para-hmac");
@@ -54,12 +60,23 @@ public class ApiTestFactory : WebApplicationFactory<Program>
         context.SaveChanges();
     }
 
-    public ApplicationUser AddUser(UserRole role, string password, Guid? companyId = null, decimal? limit = null)
+    public ApplicationUser AddUser(
+        UserRole role,
+        string password,
+        Guid? companyId = null,
+        decimal? limit = null,
+        bool allowUnscoped = false)
     {
+        if (role != UserRole.Admin && companyId is null && !allowUnscoped)
+            companyId = DefaultCompanyId;
+
         ApplicationUser? created = null;
 
         SeedDatabase((context, hasher) =>
         {
+            if (companyId is { } scopedCompanyId && !context.Companies.Any(c => c.Id == scopedCompanyId))
+                context.Companies.Add(new Company { Id = scopedCompanyId, Name = "Empresa de teste", TaxId = "00000000000000" });
+
             created = new ApplicationUser
             {
                 Name = $"Usuário {role}",

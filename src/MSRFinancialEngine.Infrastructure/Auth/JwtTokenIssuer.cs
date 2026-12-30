@@ -10,6 +10,7 @@ namespace MSRFinancialEngine.Infrastructure.Auth;
 public class JwtTokenIssuer : ITokenIssuer
 {
     public const string CompanyClaimType = "company_id";
+    public const string MustChangePasswordClaimType = "must_change_password";
 
     private readonly JwtOptions _options;
 
@@ -28,7 +29,8 @@ public class JwtTokenIssuer : ITokenIssuer
             new(JwtRegisteredClaimNames.Email, user.Email),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new(ClaimTypes.Name, user.Name),
-            new(ClaimTypes.Role, user.Role.ToString())
+            new(ClaimTypes.Role, user.Role.ToString()),
+            new(MustChangePasswordClaimType, user.MustChangePassword.ToString())
         };
 
         if (user.CompanyId.HasValue)

@@ -108,6 +108,9 @@ public class AuthenticationTests : IClassFixture<ApiTestFactory>
     public async Task Admin_can_create_users_and_password_hash_is_never_returned()
     {
         var admin = _factory.AddUser(UserRole.Admin, "SenhaForte@123");
+        var companyId = Guid.NewGuid();
+        _factory.SeedDatabase((context, _) => context.Companies.Add(
+            new MSRFinancialEngine.Domain.Entities.Company { Id = companyId, Name = "Empresa", TaxId = "11111111111111" }));
         var client = await _factory.CreateAuthenticatedClientAsync(admin, "SenhaForte@123");
 
         var response = await client.PostAsJsonAsync("/api/users", new
@@ -115,7 +118,8 @@ public class AuthenticationTests : IClassFixture<ApiTestFactory>
             name = "Novo Analista",
             email = $"{Guid.NewGuid():N}@teste.com",
             password = "OutraSenha@123",
-            role = (int)UserRole.Analyst
+            role = (int)UserRole.Analyst,
+            companyId
         });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -123,6 +127,21 @@ public class AuthenticationTests : IClassFixture<ApiTestFactory>
         var raw = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("passwordHash", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("pbkdf2", raw, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Admin_cannot_create_non_admin_user_without_a_company()
+    {
+        var admin = _factory.AddUser(UserRole.Admin, "SenhaForte@123");
+        var client = await _factory.CreateAuthenticatedClientAsync(admin, "SenhaForte@123");
+
+        var response = await client.PostAsJsonAsync("/api/users", new
+        {
+            name = "Sem empresa", email = $"{Guid.NewGuid():N}@teste.com",
+            password = "OutraSenha@123", role = (int)UserRole.Analyst
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]
@@ -157,6 +176,22 @@ public class AuthenticationTests : IClassFixture<ApiTestFactory>
 
         var payload = await response.Content.ReadFromJsonAsync<ApiTestFactory.LoginPayload>();
         Assert.True(payload!.MustChangePassword);
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", payload.AccessToken);
+        var blocked = await client.GetAsync("/api/companies");
+        Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
+
+        var changed = await client.PostAsJsonAsync("/api/auth/change-password", new
+        {
+            currentPassword = "SenhaInicial@123", newPassword = "SenhaNova@123"
+        });
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+
+        var newLogin = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = admin.Email, password = "SenhaNova@123" });
+        var newPayload = await newLogin.Content.ReadFromJsonAsync<ApiTestFactory.LoginPayload>();
+        Assert.Equal(HttpStatusCode.OK, newLogin.StatusCode);
+        Assert.False(newPayload!.MustChangePassword);
     }
 
     private record MeResponse(Guid UserId, string Role, Guid? CompanyId);

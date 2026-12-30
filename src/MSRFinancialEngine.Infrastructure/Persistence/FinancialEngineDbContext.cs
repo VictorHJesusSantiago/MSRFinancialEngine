@@ -39,6 +39,10 @@ public class FinancialEngineDbContext : DbContext
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(FinancialEngineDbContext).Assembly);
 
+        modelBuilder.Entity<Company>()
+            .HasQueryFilter(c => ActiveCompanyId == null || c.Id == ActiveCompanyId);
+        modelBuilder.Entity<ApplicationUser>()
+            .HasQueryFilter(u => ActiveCompanyId == null || u.CompanyId == ActiveCompanyId);
         modelBuilder.Entity<Source>()
             .HasQueryFilter(s => ActiveCompanyId == null || s.CompanyId == ActiveCompanyId);
         modelBuilder.Entity<CanonicalTransaction>()

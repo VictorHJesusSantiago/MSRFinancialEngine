@@ -9,14 +9,15 @@ public class FileSystemAuditArchiveStore : IAuditArchiveStore
 
     public FileSystemAuditArchiveStore(IConfiguration configuration)
     {
-        _root = configuration["Retention:AuditArchivePath"]
-                ?? Path.Combine(Path.GetTempPath(), "msr-financial-engine", "audit-archive");
-
-        Directory.CreateDirectory(_root);
+        var configuredRoot = configuration["Retention:AuditArchivePath"];
+        _root = string.IsNullOrWhiteSpace(configuredRoot)
+            ? Path.Combine(Path.GetTempPath(), "msr-financial-engine", "audit-archive")
+            : configuredRoot;
     }
 
     public async Task<string> WriteAsync(string name, Stream content, CancellationToken ct = default)
     {
+        Directory.CreateDirectory(_root);
         var path = Path.Combine(_root, name);
 
         await using var file = File.Create(path);
