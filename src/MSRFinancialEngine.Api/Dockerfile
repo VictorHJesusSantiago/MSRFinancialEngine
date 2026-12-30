@@ -2,7 +2,6 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 
 COPY NuGet.Config .
-COPY MSRFinancialEngine.sln .
 COPY src/MSRFinancialEngine.Domain/MSRFinancialEngine.Domain.csproj src/MSRFinancialEngine.Domain/
 COPY src/MSRFinancialEngine.Application/MSRFinancialEngine.Application.csproj src/MSRFinancialEngine.Application/
 COPY src/MSRFinancialEngine.Infrastructure/MSRFinancialEngine.Infrastructure.csproj src/MSRFinancialEngine.Infrastructure/
