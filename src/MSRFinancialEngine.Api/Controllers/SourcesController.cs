@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MSRFinancialEngine.Application.Abstractions;
+using MSRFinancialEngine.Application.Auth;
 using MSRFinancialEngine.Domain;
 using MSRFinancialEngine.Domain.Entities;
 
@@ -25,11 +26,13 @@ public class SourcesController : ControllerBase
 {
     private readonly IRepository<Source> _sources;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICurrentUser _currentUser;
 
-    public SourcesController(IRepository<Source> sources, IUnitOfWork unitOfWork)
+    public SourcesController(IRepository<Source> sources, IUnitOfWork unitOfWork, ICurrentUser currentUser)
     {
         _sources = sources;
         _unitOfWork = unitOfWork;
+        _currentUser = currentUser;
     }
 
     [HttpGet]
@@ -49,9 +52,13 @@ public class SourcesController : ControllerBase
         return source is null ? NotFound() : Ok(source);
     }
 
+    [Authorize(Roles = nameof(UserRole.Admin))]
     [HttpPost]
     public async Task<ActionResult<Source>> Create(CreateSourceRequest request, CancellationToken ct)
     {
+        if (_currentUser.CompanyId is { } currentCompanyId && request.CompanyId != currentCompanyId)
+            return Forbid();
+
         var source = new Source
         {
             CompanyId = request.CompanyId,

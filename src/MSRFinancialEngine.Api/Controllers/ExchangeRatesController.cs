@@ -2,7 +2,9 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MSRFinancialEngine.Application.Abstractions;
+using MSRFinancialEngine.Application.Auth;
 using MSRFinancialEngine.Application.Currency;
+using MSRFinancialEngine.Domain;
 using MSRFinancialEngine.Domain.Entities;
 
 namespace MSRFinancialEngine.Api.Controllers;
@@ -26,12 +28,18 @@ public class ExchangeRatesController : ControllerBase
     private readonly IRepository<ExchangeRate> _rates;
     private readonly ICurrencyConversionService _conversionService;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICurrentUser _currentUser;
 
-    public ExchangeRatesController(IRepository<ExchangeRate> rates, ICurrencyConversionService conversionService, IUnitOfWork unitOfWork)
+    public ExchangeRatesController(
+        IRepository<ExchangeRate> rates,
+        ICurrencyConversionService conversionService,
+        IUnitOfWork unitOfWork,
+        ICurrentUser currentUser)
     {
         _rates = rates;
         _conversionService = conversionService;
         _unitOfWork = unitOfWork;
+        _currentUser = currentUser;
     }
 
     [HttpGet]
@@ -41,9 +49,13 @@ public class ExchangeRatesController : ControllerBase
             .OrderByDescending(r => r.Date)
             .ToPagedResult(pagination));
 
+    [Authorize(Roles = nameof(UserRole.Admin))]
     [HttpPost]
     public async Task<ActionResult<ExchangeRate>> Create(CreateExchangeRateRequest request, CancellationToken ct)
     {
+        if (_currentUser.CompanyId is not null)
+            return Forbid();
+
         var rate = new ExchangeRate
         {
             CurrencyCode = request.CurrencyCode.ToUpperInvariant(),
