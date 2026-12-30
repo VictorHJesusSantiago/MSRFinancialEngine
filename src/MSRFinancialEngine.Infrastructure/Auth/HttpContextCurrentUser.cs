@@ -19,6 +19,9 @@ public class HttpContextCurrentUser : ICurrentUser
 
     public bool IsAuthenticated => Principal?.Identity?.IsAuthenticated == true;
 
+    public bool MustChangePassword =>
+        bool.TryParse(FindClaim(JwtTokenIssuer.MustChangePasswordClaimType), out var mustChange) && mustChange;
+
     public Guid? UserId
     {
         get

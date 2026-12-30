@@ -25,8 +25,10 @@ public static class DependencyInjection
 
     public static IServiceCollection AddFinancialEngineInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("Postgres")
-            ?? throw new InvalidOperationException("Connection string 'Postgres' não configurada.");
+        var connectionString = configuration.GetConnectionString("Postgres");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException(
+                "Connection string 'Postgres' não configurada. Defina ConnectionStrings__Postgres por variável de ambiente ou secret manager.");
 
         services.AddDbContext<FinancialEngineDbContext>(options => options.UseNpgsql(connectionString));
 

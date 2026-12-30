@@ -49,6 +49,9 @@ public class ApprovalWorkflowService : IApprovalWorkflowService
         var divergence = await _divergenceRepository.GetByIdAsync(divergenceId, ct)
             ?? throw new InvalidOperationException($"Divergência '{divergenceId}' não encontrada.");
 
+        if (divergence.Status is DivergenceStatus.Resolved or DivergenceStatus.NotReconcilable)
+            throw new InvalidOperationException("Esta divergência já foi finalizada e não pode ser reatribuída.");
+
         var user = await GetActiveUserAsync(userId, ct);
 
         if (user.Role == UserRole.Viewer)
@@ -80,6 +83,9 @@ public class ApprovalWorkflowService : IApprovalWorkflowService
         var user = await GetActiveUserAsync(userId, ct);
         var transaction = await _transactionRepository.GetByIdAsync(divergence.TransactionId, ct)
             ?? throw new InvalidOperationException("Transação da divergência não encontrada.");
+
+        if (transaction.Reconciled)
+            throw new InvalidOperationException("Esta transação já foi conciliada e não pode receber outra decisão.");
 
         EnsureCanApprove(user, transaction);
 

@@ -249,6 +249,9 @@ public class AuthService : IAuthService
     {
         var normalizedEmail = command.Email.Trim().ToLowerInvariant();
 
+        if (command.Role != UserRole.Admin && command.CompanyId is null)
+            throw new InvalidOperationException("Usuários que não são administradores precisam pertencer a uma empresa.");
+
         if (_users.Query().Any(u => u.Email == normalizedEmail))
             throw new InvalidOperationException($"Já existe um usuário com o e-mail '{normalizedEmail}'.");
 
