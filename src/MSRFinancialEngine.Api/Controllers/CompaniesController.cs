@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MSRFinancialEngine.Application.Abstractions;
+using MSRFinancialEngine.Application.Auth;
 using MSRFinancialEngine.Domain;
 using MSRFinancialEngine.Domain.Entities;
 
@@ -24,11 +25,13 @@ public class CompaniesController : ControllerBase
 {
     private readonly IRepository<Company> _companies;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICurrentUser _currentUser;
 
-    public CompaniesController(IRepository<Company> companies, IUnitOfWork unitOfWork)
+    public CompaniesController(IRepository<Company> companies, IUnitOfWork unitOfWork, ICurrentUser currentUser)
     {
         _companies = companies;
         _unitOfWork = unitOfWork;
+        _currentUser = currentUser;
     }
 
     [HttpGet]
@@ -42,9 +45,13 @@ public class CompaniesController : ControllerBase
         return company is null ? NotFound() : Ok(company);
     }
 
+    [Authorize(Roles = nameof(UserRole.Admin))]
     [HttpPost]
     public async Task<ActionResult<Company>> Create(CreateCompanyRequest request, CancellationToken ct)
     {
+        if (_currentUser.CompanyId is not null)
+            return Forbid();
+
         var company = new Company
         {
             Name = request.Name,

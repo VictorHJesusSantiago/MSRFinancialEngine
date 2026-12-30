@@ -53,6 +53,7 @@ public class DivergencesController : ControllerBase
         return divergence is null ? NotFound() : Ok(divergence);
     }
 
+    [Authorize(Roles = nameof(UserRole.Admin) + "," + nameof(UserRole.Approver))]
     [HttpPost("{id:guid}/assign")]
     public async Task<IActionResult> Assign(Guid id, AssignDivergenceRequest request, CancellationToken ct)
     {
@@ -60,6 +61,7 @@ public class DivergencesController : ControllerBase
         return NoContent();
     }
 
+    [Authorize(Roles = nameof(UserRole.Admin) + "," + nameof(UserRole.Approver))]
     [HttpPost("{id:guid}/decide")]
     public async Task<ActionResult<Guid>> Decide(Guid id, DecideDivergenceRequest request, CancellationToken ct)
     {
